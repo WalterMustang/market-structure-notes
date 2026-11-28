@@ -13,7 +13,9 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-TEMPLATES_DIR = ROOT / "templates"
+TEMPLATES_DIR = Path(__file__).parent / "templates"
+if not TEMPLATES_DIR.is_dir():
+    TEMPLATES_DIR = ROOT / "templates"
 NOTES_DIR = ROOT / "notes"
 
 # Import the new metadata store (v0.1)
