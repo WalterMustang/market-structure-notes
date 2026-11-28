@@ -54,3 +54,6 @@ Changelog = "https://github.com/WalterMustang/market-structure-notes/blob/main/C
 
 [tool.hatch.build.targets.wheel]
 packages = ["msn"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"templates" = "msn/templates"

@@ -39,3 +39,12 @@ jobs:
     - name: Verify web app imports
       run: |
         python -c "from msn.cli import create_app; app = create_app(); print('Web app imports OK')"
+
+    - name: Verify installed wheel includes its templates
+      run: |
+        python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/msn-wheel" .
+        python -m venv "$RUNNER_TEMP/msn-venv"
+        "$RUNNER_TEMP/msn-venv/bin/python" -m pip install "$RUNNER_TEMP"/msn-wheel/*.whl
+        cd "$RUNNER_TEMP"
+        "$RUNNER_TEMP/msn-venv/bin/msn" --version
+        "$RUNNER_TEMP/msn-venv/bin/msn" templates | grep -Fx wyckoff
