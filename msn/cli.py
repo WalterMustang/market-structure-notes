@@ -344,7 +344,8 @@ def _build_yaml_frontmatter(meta: dict) -> str:
 
     # P&L block
     pnl = meta.get("pnl", {}) or {}
-    pnl_keys = ("direction", "entry", "stop", "target", "exit", "rr", "realized_r", "result")
+    pnl_keys = ("direction", "entry", "stop", "target", "exit", "rr", "rr_source",
+                "realized_r", "realized_r_source", "result")
     if any(pnl.get(k) is not None for k in pnl_keys):
         lines.append("pnl:")
         for k in pnl_keys:
@@ -861,6 +862,16 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         sel_long = "selected" if direction == "long" else ""
         sel_short = "selected" if direction == "short" else ""
 
+        def r_field(metric):
+            value = pnl.get(metric)
+            display = "" if value is None else _esc(str(value))
+            if pnl.get(f"{metric}_source") == "derived":
+                return "", display or "Auto"
+            return display, "Auto"
+
+        rr_value, rr_placeholder = r_field("rr")
+        realized_r_value, realized_r_placeholder = r_field("realized_r")
+
         html = f"""
         <div class="max-w-7xl">
             <!-- Metadata bar (v0.1) -->
@@ -912,12 +923,12 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         <input type="text" name="exit" value="{_esc(str(pnl.get('exit') or ''))}" class="w-28 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-sm font-mono">
                     </div>
                     <div>
-                        <label class="block text-[10px] text-zinc-500 mb-0.5">R:R</label>
-                        <input type="text" name="rr" value="{_esc(str(pnl.get('rr') or ''))}" class="w-20 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-sm font-mono">
+                        <label class="block text-[10px] text-zinc-500 mb-0.5">R:R override</label>
+                        <input type="text" name="rr" value="{rr_value}" placeholder="{rr_placeholder}" class="w-20 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-sm font-mono">
                     </div>
                     <div>
-                        <label class="block text-[10px] text-zinc-500 mb-0.5">Realized R</label>
-                        <input type="text" name="realized_r" value="{_esc(str(pnl.get('realized_r') or ''))}" class="w-20 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-sm font-mono">
+                        <label class="block text-[10px] text-zinc-500 mb-0.5">Realized R override</label>
+                        <input type="text" name="realized_r" value="{realized_r_value}" placeholder="{realized_r_placeholder}" class="w-20 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-sm font-mono">
                     </div>
                     <div>
                         <label class="block text-[10px] text-zinc-500 mb-0.5">Result</label>
@@ -1220,9 +1231,11 @@ def main():
     p_pnl.add_argument("--stop", type=float, help="Planned invalidation (used to derive R)")
     p_pnl.add_argument("--target", type=float, help="Planned target (used to derive planned R:R)")
     p_pnl.add_argument("--exit", type=float)
-    p_pnl.add_argument("--rr", type=float, help="Planned R:R (auto-derived from stop/target if omitted)")
+    p_pnl.add_argument("--rr", type=float, help="Override the calculated planned R:R")
     p_pnl.add_argument("--realized-r", type=float, dest="realized_r",
-                       help="Realized R multiple (auto-derived from direction/entry/stop/exit if omitted)")
+                       help="Override the calculated realized R")
+    p_pnl.add_argument("--recalculate-r", action="store_true",
+                       help="Replace stored R values with calculations from the current prices")
     p_pnl.add_argument("--result", choices=["win", "loss", "breakeven"])
 
     p_tag = sub.add_parser("tag", help="Add a tag to a note")
@@ -1344,6 +1357,7 @@ def main():
             rr=args.rr,
             realized_r=args.realized_r,
             result=args.result,
+            recalculate_r=args.recalculate_r,
         )
         print(f"Updated P&L for {args.note_id}: {meta['pnl']}")
     elif args.cmd == "tag":
