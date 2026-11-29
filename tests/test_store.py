@@ -87,6 +87,41 @@ class TestStatusAndPnl(StoreTestCase):
         meta = store.update_pnl("n1", direction="long", entry=100, stop=90, exit=110)
         self.assertEqual(meta["pnl"]["realized_r"], 1.0)
 
+    def test_corrected_stop_updates_saved_r_and_expectancy(self):
+        store.update_pnl("n1", direction="long", entry=100, stop=90, target=140, exit=120)
+        store.set_status("n1", "closed")
+
+        store.update_pnl("n1", stop=95)
+        pnl = store.get_note_meta("n1")["pnl"]
+        self.assertEqual((pnl["rr"], pnl["realized_r"]), (8.0, 4.0))
+        self.assertEqual(store.get_stats()["performance"]["expectancy"], 4.0)
+
+        store.update_pnl("n1", stop=100)
+        pnl = store.get_note_meta("n1")["pnl"]
+        self.assertIsNone(pnl["rr"])
+        self.assertIsNone(pnl["realized_r"])
+        self.assertIsNone(store.get_stats()["performance"]["expectancy"])
+
+    def test_manual_override_survives_a_price_correction(self):
+        store.update_pnl("n1", direction="short", entry=100, stop=110, target=60, exit=80)
+        store.update_pnl("n1", realized_r=0)
+        pnl = store.update_pnl("n1", stop=105)["pnl"]
+        self.assertEqual((pnl["rr"], pnl["realized_r"]), (8.0, 0))
+
+    def test_legacy_values_are_preserved_until_recalculation_requested(self):
+        legacy = {
+            "id": "n1",
+            "pnl": {"direction": "long", "entry": 100, "stop": 90, "target": 140,
+                    "exit": 120, "rr": 4.0, "realized_r": 2.0},
+        }
+        store.save_store({"version": 1, "notes": {"n1": legacy}})
+
+        pnl = store.update_pnl("n1", stop=95)["pnl"]
+        self.assertEqual((pnl["rr"], pnl["realized_r"]), (4.0, 2.0))
+
+        pnl = store.update_pnl("n1", recalculate_r=True)["pnl"]
+        self.assertEqual((pnl["rr"], pnl["realized_r"]), (8.0, 4.0))
+
 
 class TestDurability(StoreTestCase):
     def test_corrupt_store_is_backed_up_not_lost(self):

@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CSP and `Referrer-Policy` headers.
 
 ### Fixed
+- Calculated planned R:R and realized R refresh when trade prices or direction
+  are corrected. Manual overrides and older values with unknown provenance
+  are preserved. Use `msn pnl <note-id> --recalculate-r` to recompute a note's
+  stored R values from its current inputs.
 - Web index page crashed with HTTP 500 (`KeyError: 'win_rate'`): win-rate stats
   live under `get_stats()["performance"]`.
 
