@@ -13,6 +13,7 @@ Design goals:
 """
 
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -38,7 +39,9 @@ def _default_pnl() -> Dict[str, Any]:
         "target": None,      # planned target (optional)
         "exit": None,
         "rr": None,          # planned R:R (auto-derivable from entry/stop/target)
+        "rr_source": None,   # derived / manual, or unknown for older values
         "realized_r": None,  # realized R multiple of the outcome
+        "realized_r_source": None,
         "result": None,      # win / loss / breakeven
     }
 
@@ -84,10 +87,7 @@ def _ensure_schema(meta: Dict[str, Any]) -> bool:
 
 
 def _derive_r(pnl: Dict[str, Any]) -> None:
-    """Fill planned rr and realized_r from entry/stop/exit/target when derivable.
-
-    Manual values always win — we only fill fields that are currently None.
-    """
+    """Keep calculated R values in sync with prices and preserve stored overrides."""
     direction = pnl.get("direction")
     entry = pnl.get("entry")
     stop = pnl.get("stop")
@@ -95,23 +95,25 @@ def _derive_r(pnl: Dict[str, Any]) -> None:
     target = pnl.get("target")
 
     def _num(x):
-        return x if isinstance(x, (int, float)) else None
+        if isinstance(x, int) or (isinstance(x, float) and math.isfinite(x)):
+            return x
+        return None
 
     entry, stop, exit_, target = _num(entry), _num(stop), _num(exit_), _num(target)
-    if entry is None or stop is None:
-        return
-
-    risk = abs(entry - stop)
-    if risk == 0:
-        return
-
+    risk = abs(entry - stop) if entry is not None and stop is not None else 0
     sign = 1 if direction == "long" else (-1 if direction == "short" else None)
 
-    if pnl.get("realized_r") is None and exit_ is not None and sign is not None:
-        pnl["realized_r"] = round(sign * (exit_ - entry) / risk, 2)
+    rr = round(abs(target - entry) / risk, 2) if risk and target is not None else None
+    realized_r = (
+        round(sign * (exit_ - entry) / risk, 2)
+        if risk and exit_ is not None and sign is not None else None
+    )
 
-    if pnl.get("rr") is None and target is not None:
-        pnl["rr"] = round(abs(target - entry) / risk, 2)
+    for metric, calculated in (("rr", rr), ("realized_r", realized_r)):
+        source = f"{metric}_source"
+        if pnl.get(source) == "derived" or (pnl.get(metric) is None and calculated is not None):
+            pnl[metric] = calculated
+            pnl[source] = "derived"
 
 
 def load_store() -> Dict[str, Any]:
@@ -223,6 +225,9 @@ def set_note_meta(note_id: str, **updates) -> Dict[str, Any]:
     for key, value in updates.items():
         if key == "pnl" and isinstance(value, dict):
             meta["pnl"].update(value)
+            for metric in ("rr", "realized_r"):
+                if metric in value:
+                    meta["pnl"][f"{metric}_source"] = "derived" if value[metric] is None else "manual"
         else:
             # Allow new keys (template_hash, future fields, etc.) without schema changes every time
             meta[key] = value
@@ -486,8 +491,9 @@ def update_pnl(
     stop: Any = None,
     target: Any = None,
     realized_r: Any = None,
+    recalculate_r: bool = False,
 ) -> Dict[str, Any]:
-    updates: Dict[str, Any] = {}
+    updates: Dict[str, Any] = {"rr": None, "realized_r": None} if recalculate_r else {}
     if direction is not None:
         updates["direction"] = direction
     if entry is not None:

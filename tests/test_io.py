@@ -75,6 +75,20 @@ class IoTestCase(unittest.TestCase):
         rec = store.load_store()["notes"][nid]
         self.assertEqual(rec["status"], "paper")  # newer store record kept
 
+    def test_derived_and_manual_values_survive_markdown_restore(self):
+        note_id = "2026-01-01-BTC-4H"
+        meta = store.update_pnl(
+            note_id, direction="long", entry=100, stop=90, target=140, exit=120, rr=7.0
+        )
+        export_dir = Path(self._tmp.name) / "export"
+        export_dir.mkdir()
+        (export_dir / f"{note_id}.md").write_text(cli._build_yaml_frontmatter(meta) + "\n# body\n")
+        store.save_store({"version": 1, "notes": {}})
+
+        cli.import_notes(str(export_dir))
+        pnl = store.update_pnl(note_id, stop=95)["pnl"]
+        self.assertEqual((pnl["rr"], pnl["realized_r"]), (7.0, 4.0))
+
 
 if __name__ == "__main__":
     unittest.main()

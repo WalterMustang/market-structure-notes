@@ -154,6 +154,20 @@ class TestWebRoutes(_IsolatedNotes):
         pnl = store.get_note_meta(NOTE_ID)["pnl"]
         self.assertEqual((pnl["result"], pnl["entry"]), ("win", 100.0))
 
+    def test_pnl_form_keeps_calculated_values_out_of_override_fields(self):
+        store.update_pnl(NOTE_ID, direction="long", entry=100, stop=90, target=140, exit=120)
+        editor = self.client.get(f"/edit/{NOTE_ID}.md")
+        self.assertIn('name="rr" value="" placeholder="4.0"', editor.text)
+        self.assertIn('name="realized_r" value="" placeholder="2.0"', editor.text)
+
+        response = self.client.post(f"/set-pnl/{NOTE_ID}", data={"stop": "95", "rr": "0"},
+                                    follow_redirects=False)
+        self.assertEqual(response.status_code, 303)
+        pnl = store.get_note_meta(NOTE_ID)["pnl"]
+        self.assertEqual((pnl["rr"], pnl["realized_r"]), (0, 4.0))
+        editor = self.client.get(f"/edit/{NOTE_ID}.md")
+        self.assertIn('name="rr" value="0.0"', editor.text)
+
     def test_create_rejects_traversal(self):
         (self.tmp / "secret.md").write_text("SECRET")
         r = self.client.post("/create", data={"template": "../secret", "symbol": "X", "timeframe": "Y"},
