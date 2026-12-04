@@ -27,6 +27,21 @@ def ensure_notes_dir():
     NOTES_DIR.mkdir(exist_ok=True)
 
 
+def _note_file_in_dir(path: Path) -> bool:
+    """True when a notes/ entry is a markdown file whose target stays in notes/.
+
+    ``resolve()`` follows symlinks, so a link to a file outside ``notes/`` is skipped
+    instead of being read during migration.
+    """
+    if not path.name or path.name.startswith(".") or path.suffix != ".md":
+        return False
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    return resolved.is_file() and resolved.parent == NOTES_DIR.resolve()
+
+
 def _now() -> str:
     return datetime.utcnow().isoformat() + "Z"
 
@@ -162,6 +177,8 @@ def _migrate_existing_notes(store: Dict[str, Any]) -> int:
             schema_changed = True
 
     for md_file in NOTES_DIR.glob("*.md"):
+        if not _note_file_in_dir(md_file):
+            continue
         note_id = md_file.stem
         if note_id in store["notes"]:
             continue
@@ -547,4 +564,7 @@ def add_tag(note_id: str, tag: str) -> Dict[str, Any]:
 # Convenience: get all note ids that have .md files
 def get_all_note_ids() -> List[str]:
     ensure_notes_dir()
-    return sorted([p.stem for p in NOTES_DIR.glob("*.md")], reverse=True)
+    return sorted(
+        [p.stem for p in NOTES_DIR.glob("*.md") if _note_file_in_dir(p)],
+        reverse=True,
+    )

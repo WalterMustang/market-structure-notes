@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Raised the `[web]` install floors so a normal install cannot select releases
+  with high or critical advisories: FastAPI, Starlette, python-multipart, h11,
+  AnyIO, and PyYAML. Jinja2, idna, and python-dotenv floors are raised as well
+  so the CI `pip-audit` job stays clean. Python 3.10 is still supported.
+- GitHub Actions are pinned to commit SHAs. The workflow token is read-only,
+  checkout does not keep credentials, and CI audits the web extra with pip-audit.
+- Host headers that contain a path, query, or userinfo are rejected. CSRF checks
+  use the raw request path, so a crafted Host cannot hide `GET /delete` from the
+  cross-site check.
+- Note reads, exports, migration, and `msn edit` skip files whose real path
+  leaves `notes/` (including symlinks). Ids are not interpolated into globs.
+- Markdown preview loads DOMPurify 3.5.1 with a pinned subresource integrity hash.
+  Template names in the create form are escaped.
+- `msn serve` does not trust `X-Forwarded-*` headers. Uvicorn enables that by default.
 - Web viewer now binds to `127.0.0.1` by default (was `0.0.0.0`, exposing the
   unauthenticated viewer to the whole network). New `msn serve --host` flag to opt
   in to other interfaces, with a warning.

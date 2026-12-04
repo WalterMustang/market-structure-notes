@@ -45,6 +45,7 @@ def _safe_note_path(filename: str):
     The web routes take ``filename`` straight from the URL path, so guard
     against path traversal: only accept a plain ``*.md`` file living directly
     inside ``notes/`` (no directory parts, no dotfiles, no ``..``).
+    Symlinks are followed, and a target that leaves ``notes/`` is rejected.
     """
     name = Path(filename).name  # drop any directory components
     if not name or name != filename or name.startswith(".") or Path(name).suffix != ".md":
@@ -68,6 +69,49 @@ def _valid_note_part(value: str) -> bool:
 
 def _valid_note_id(note_id: str) -> bool:
     return bool(_NOTE_ID_RE.match(note_id or "")) and ".." not in note_id
+
+
+def _note_file_exact(note_id: str):
+    """Return ``notes/<id>.md`` when the id is safe and the file stays inside notes/."""
+    if not _valid_note_id(note_id):
+        return None
+    path = _safe_note_path(f"{note_id}.md")
+    if path is not None and path.is_file():
+        return path
+    return None
+
+
+def _find_note_file(note_id: str):
+    """Resolve a CLI note id to one file inside notes/.
+
+    Accepts an exact id or a filename prefix. The id is not joined as a path
+    and is not interpolated into a glob, so ``../`` and ``*`` cannot escape notes/.
+    """
+    raw = note_id[:-3] if (note_id or "").endswith(".md") else (note_id or "")
+    exact = _note_file_exact(raw)
+    if exact is not None:
+        return exact
+    if not _valid_note_id(raw):
+        return None
+    matches = []
+    for candidate in sorted(NOTES_DIR.glob("*.md")):
+        if not candidate.stem.startswith(raw):
+            continue
+        safe = _safe_note_path(candidate.name)
+        if safe is not None and safe.is_file():
+            matches.append(safe)
+    return matches[0] if matches else None
+
+
+def _list_note_files():
+    """Markdown files that resolve inside notes/. Symlinks out of the directory are omitted."""
+    ensure_notes_dir()
+    files = {}
+    for candidate in NOTES_DIR.glob("*.md"):
+        safe = _safe_note_path(candidate.name)
+        if safe is not None and safe.is_file():
+            files[safe] = safe
+    return sorted(files.values(), key=lambda path: path.name, reverse=True)
 
 
 def list_templates():
@@ -187,8 +231,8 @@ def search_notes(query: str):
     for m in meta_results:
         nid = m["id"]
         content = ""
-        md_path = NOTES_DIR / f"{nid}.md"
-        if md_path.exists():
+        md_path = _note_file_exact(nid)
+        if md_path is not None:
             content = md_path.read_text().lower()
 
         # Search in metadata fields + content
@@ -223,16 +267,10 @@ def search_notes(query: str):
 def edit_note_cli(note_id: str):
     """Open a note in $EDITOR (or fallback to simple input)."""
     ensure_notes_dir()
-    # Find the file (note_id can be full name or stem)
-    candidates = list(NOTES_DIR.glob(f"{note_id}*.md"))
-    if not candidates:
-        # Try exact
-        path = NOTES_DIR / (note_id if note_id.endswith(".md") else f"{note_id}.md")
-        if not path.exists():
-            print(f"Note not found: {note_id}")
-            return
-    else:
-        path = candidates[0]
+    path = _find_note_file(note_id)
+    if path is None:
+        print(f"Note not found: {note_id}")
+        return
 
     import os
     import subprocess
@@ -258,13 +296,12 @@ def edit_note_cli(note_id: str):
     print("\n(Or set EDITOR=code / vim / nano in your shell to make 'msn edit' use it automatically.)")
 
     # Touch the metadata updated_at
-    set_note_meta(note_id.replace(".md", ""), updated_at=None)  # will set current time inside set_note_meta
+    set_note_meta(path.stem, updated_at=None)  # will set current time inside set_note_meta
     print(f"Opened/edited: {path.name}")
 
 
 def export_notes(fmt: str = "json"):
-    ensure_notes_dir()
-    md_files = sorted(NOTES_DIR.glob("*.md"), reverse=True)
+    md_files = _list_note_files()
     if not md_files:
         print("No notes to export.")
         return
@@ -476,11 +513,29 @@ _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def _host_only(value: str) -> str:
-    """Strip the port from a Host-style value ("[::1]:8765" -> "::1")."""
+    """Return the hostname from a Host header, or "" if the header is not host[:port].
+
+    A value such as ``localhost:8765/hidden?`` used to reduce to ``localhost``.
+    Starlette rebuilds ``request.url`` from that header, so the extra path can
+    hide the real route from a check that reads ``request.url.path``. Reject
+    anything that is not a host with an optional numeric port.
+    """
     value = (value or "").strip().lower()
+    if not value or any(char in value for char in "/\\?#@ \t\r\n"):
+        return ""
     if value.startswith("["):
-        return value[1:].split("]", 1)[0]
-    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+        host, sep, rest = value[1:].partition("]")
+        if not sep or not host:
+            return ""
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return ""
+        return host
+    if value.count(":") == 1:
+        host, port = value.split(":", 1)
+        if not port.isdigit():
+            return ""
+        return host
+    return value
 
 
 def _request_allowed(method: str, path: str, headers, allowed_hosts) -> bool:
@@ -533,7 +588,10 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
 
     @app.middleware("http")
     async def security_guard(request: Request, call_next):
-        if not _request_allowed(request.method, request.url.path, request.headers, hosts):
+        # scope["path"] is the path the router dispatched. request.url.path is
+        # rebuilt from the Host header and can be a different path.
+        raw_path = request.scope.get("path", "")
+        if not _request_allowed(request.method, raw_path, request.headers, hosts):
             return PlainTextResponse("Forbidden", status_code=403)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -600,7 +658,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         <div>
                             <label class="text-xs text-zinc-500 block mb-1">Template</label>
                             <select name="template" class="w-full bg-zinc-950 border border-zinc-800 rounded-2xl px-4 py-3 text-sm">
-                                {% for t in templates %}<option value="{{t}}">{{t}}</option>{% endfor %}
+                                {% for t in templates %}<option value="{{ t | e }}">{{ t | e }}</option>{% endfor %}
                             </select>
                         </div>
                         <div>
@@ -651,8 +709,8 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         if q:
             filtered = []
             for m in meta_notes:
-                note_path = NOTES_DIR / f"{m['id']}.md"
-                content = note_path.read_text().lower() if note_path.exists() else ""
+                note_path = _note_file_exact(m["id"])
+                content = note_path.read_text().lower() if note_path is not None else ""
                 if (q.lower() in m['id'].lower() or
                     q.lower() in " ".join(m.get('tags', [])) or
                     q.lower() in content):
@@ -1001,8 +1059,8 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"
                 integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi"
                 crossorigin="anonymous"></script>
-        <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.7/dist/purify.min.js"
-                integrity="sha384-qJNkHwhlYywDHfyoEe1np+1lYvX/8x+3gHCKFhSSBMQyCFlvFnn+zXmaebXl21rV"
+        <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js"
+                integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV"
                 crossorigin="anonymous"></script>
         <script>
             function updatePreview() {{
@@ -1123,7 +1181,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
     @app.get("/export/json")
     async def export_json():
         ensure_notes_dir()
-        notes = sorted(NOTES_DIR.glob("*.md"), reverse=True)
+        notes = _list_note_files()
         data = []
         for note in notes:
             content = note.read_text()
@@ -1143,8 +1201,8 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         from fastapi.responses import StreamingResponse
 
         ensure_notes_dir()
-        notes = sorted(NOTES_DIR.glob("*.md"), reverse=True)
-        
+        notes = _list_note_files()
+
         zip_buffer = BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
             for note in notes:
@@ -1185,7 +1243,9 @@ def serve(port: int = 8765, host: str = "127.0.0.1"):
     app = create_app(allowed_hosts=allowed)
     shown = "localhost" if host in LOOPBACK_HOSTS else host
     print(f"Starting web viewer on http://{shown}:{port}")
-    uvicorn.run(app, host=host, port=port)
+    # uvicorn trusts X-Forwarded-* from whoever connected unless this is off.
+    # The viewer is not deployed behind a reverse proxy.
+    uvicorn.run(app, host=host, port=port, proxy_headers=False)
 
 
 def main():
