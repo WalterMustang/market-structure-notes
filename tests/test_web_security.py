@@ -64,6 +64,30 @@ class TestInputValidation(_IsolatedNotes):
             path = cli.create_note("minimal", "btc", "15m", date_str="2026-02-02")
         self.assertEqual(path.name, "2026-02-02-BTC-15M.md")
 
+    def test_edit_lookup_cannot_escape_notes(self):
+        outside = self.tmp / "secret.md"
+        outside.write_text("SECRET")
+        self.assertIsNone(cli._find_note_file("../secret"))
+        self.assertIsNone(cli._find_note_file("../*"))
+        self.assertIsNone(cli._find_note_file("*"))
+        self.assertIsNone(cli._find_note_file(f"{NOTE_ID}/../../secret"))
+        found = cli._find_note_file(NOTE_ID)
+        self.assertEqual(found, (self.notes / f"{NOTE_ID}.md").resolve())
+        self.assertEqual(cli._find_note_file("2026-01-01-BTC").name, f"{NOTE_ID}.md")
+
+    def test_search_does_not_read_ids_outside_notes(self):
+        outside = self.tmp / "secret.md"
+        outside.write_text("UNIQUESECRETSTRING")
+        store.save_store({"version": 1, "notes": {
+            "../../secret": {"id": "../../secret", "status": "idea", "symbol": "", "tags": [], "pnl": {}},
+            NOTE_ID: store._default_meta(NOTE_ID),
+        }})
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            cli.search_notes("UNIQUESECRETSTRING")
+        self.assertIn("No matches", buf.getvalue())
+        self.assertNotIn("../../secret", buf.getvalue())
+
     def test_import_skips_unsafe_ids(self):
         src = self.tmp / "import"
         src.mkdir()
@@ -107,6 +131,14 @@ class TestRequestGuard(unittest.TestCase):
         self.assertFalse(cli._request_allowed("POST", "/create", {"host": "proxy.example",
                                               "origin": "https://evil.example"}, None))
 
+    def test_host_with_path_or_query_is_rejected(self):
+        # "localhost:8765/hidden?" must not collapse to the allowed name "localhost".
+        self.assertFalse(self.allowed("GET", "/export/json", host="localhost:8765/hidden?"))
+        self.assertFalse(self.allowed("GET", "/", host="localhost/delete"))
+        self.assertFalse(self.allowed("GET", "/", host="localhost:notaport"))
+        self.assertTrue(self.allowed("GET", "/", host="localhost:8765"))
+        self.assertTrue(self.allowed("GET", "/", host="[::1]:8765"))
+
 
 @unittest.skipUnless(HAVE_WEB, "web extra / httpx not installed")
 class TestWebRoutes(_IsolatedNotes):
@@ -131,6 +163,11 @@ class TestWebRoutes(_IsolatedNotes):
         r = self.client.get(f"/edit/{NOTE_ID}.md")
         self.assertNotIn("</textarea><script>", r.text)
         self.assertIn("DOMPurify.sanitize", r.text)
+        self.assertIn("dompurify@3.5.1/dist/purify.min.js", r.text)
+        self.assertIn(
+            "sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV",
+            r.text,
+        )
 
     def test_status_and_pnl_require_existing_note(self):
         bad = "<img src=x onerror=alert(1)>"
@@ -195,6 +232,66 @@ class TestWebRoutes(_IsolatedNotes):
     def test_foreign_host_rejected(self):
         r = self.client.get("/export/json", headers={"Host": "attacker.example"})
         self.assertEqual(r.status_code, 403)
+
+    def test_template_names_are_escaped(self):
+        evil = 'x"><img src=x onerror=alert(1)>'
+        (cli.TEMPLATES_DIR / f"{evil}.md").write_text("# hi\n")
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn('"><img', r.text)
+        self.assertNotIn("<img src=x", r.text)
+
+    def test_export_and_search_skip_symlink_escape(self):
+        outside = self.tmp / "secret.md"
+        outside.write_text("Symbol: SECRETSYMBOL\nUNIQUESECRETSTRING\n")
+        (self.notes / "link.md").symlink_to(outside)
+        exported = self.client.get("/export/json")
+        self.assertNotIn("UNIQUESECRETSTRING", exported.text)
+        self.assertNotIn("link.md", exported.text)
+        # The query is reflected in the search box; the note itself must not appear.
+        searched = self.client.get("/", params={"q": "UNIQUESECRETSTRING"})
+        self.assertIn("No notes found", searched.text)
+        self.assertNotIn("SECRETSYMBOL", searched.text)
+        self.assertNotIn("link.md", searched.text)
+        store._migrate_existing_notes(store.load_store())
+        self.assertNotIn("link", store.load_store()["notes"])
+
+    def test_cross_site_delete_uses_raw_path_when_host_has_no_allowlist(self):
+        # Preview mode disables the Host allowlist. A Host that poisons
+        # request.url.path must not hide /delete from the cross-site check.
+        import asyncio
+
+        app = cli.create_app(allowed_hosts=None)
+        path = self.notes / f"{NOTE_ID}.md"
+        sent = {}
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.setdefault("messages", []).append(message)
+
+        scope = {
+            "type": "http",
+            "asgi": {"spec_version": "2.3", "version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": f"/delete/{NOTE_ID}.md",
+            "raw_path": f"/delete/{NOTE_ID}.md".encode(),
+            "query_string": b"",
+            "headers": [
+                (b"host", b"localhost/hidden?"),
+                (b"sec-fetch-site", b"cross-site"),
+            ],
+            "client": ("127.0.0.1", 12345),
+            "server": ("127.0.0.1", 80),
+            "root_path": "",
+        }
+        asyncio.run(app(scope, receive, send))
+        status = next(m["status"] for m in sent["messages"] if m["type"] == "http.response.start")
+        self.assertEqual(status, 403)
+        self.assertEqual(path.read_text(), "# Note\n")
 
 
 if __name__ == "__main__":

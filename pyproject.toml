@@ -37,10 +37,20 @@ dependencies = []
 
 [project.optional-dependencies]
 web = [
-    "fastapi>=0.110",
+    # Floors are the oldest releases that clear high/critical advisories still
+    # reachable from the previous ranges, and that still install on Python 3.10.
+    # idna and python-dotenv are moderate; they are pinned so `pip-audit` is clean.
+    # FastAPI 0.133 is the first release that allows Starlette 1.3.1 (the form DoS fix).
+    "fastapi>=0.133.0",
+    "starlette>=1.3.1",
     "uvicorn[standard]>=0.29",
-    "jinja2>=3.1",
-    "python-multipart>=0.0.6",   # required by FastAPI for Form() data in web routes
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.31",  # required by FastAPI for Form() data in web routes
+    "h11>=0.16.0",
+    "anyio>=4.14.2",
+    "idna>=3.15",
+    "pyyaml>=6.0.1",             # uvicorn[standard] dependency; 5.4.x has no 3.12 wheels
+    "python-dotenv>=1.2.2",
 ]
 
 [project.scripts]
