@@ -53,6 +53,7 @@ Then open http://localhost:8765 — the web viewer now shows status, P&L, tags, 
 - **Rich metadata**: Every note has status (idea/paper/closed), P&L fields, and tags
 - **CLI**: `new`, `list` (filter by status/symbol), `stats`, `status`, `pnl`, `tag`, `edit`, `search`, `export`, `import`, `serve`
 - **Web viewer**: Rich cards with status badges, P&L summary, tags + quick status/P&L editing from browser
+- **Agent skill**: [`market-note-to-journal`](skills/README.md) turns rough observations into a reviewable note in these templates (preview only; works from Claude Code and other agents that use `SKILL.md`)
 - **Extensible**: Drop any `.md` file in `templates/` — the CLI discovers it automatically
 - **Export**: JSON + zip bundles for Obsidian, Notion, or backup
 - **Private & local**: Everything stays on your machine, zero cloud
