@@ -42,6 +42,23 @@ def _note_file_in_dir(path: Path) -> bool:
     return resolved.is_file() and resolved.parent == NOTES_DIR.resolve()
 
 
+def _note_file_exists(note_id: str) -> bool:
+    """True when ``notes/<note_id>.md`` is a real note file (see _note_file_in_dir)."""
+    if not note_id or "/" in note_id or "\\" in note_id:
+        return False
+    return _note_file_in_dir(NOTES_DIR / f"{note_id}.md")
+
+
+def _live_notes(store: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Records whose Markdown note still exists.
+
+    The Markdown file is what makes something a note. A record left behind by a
+    deleted note (an "orphan") stays in .msn.json, untouched, so nothing is lost
+    or rewritten, but it is never listed or counted.
+    """
+    return [meta for note_id, meta in store["notes"].items() if _note_file_exists(note_id)]
+
+
 def _now() -> str:
     return datetime.utcnow().isoformat() + "Z"
 
@@ -255,6 +272,30 @@ def set_note_meta(note_id: str, **updates) -> Dict[str, Any]:
     return meta
 
 
+def delete_note_meta(note_id: str) -> bool:
+    """Drop one note's own record (used when its Markdown file is deleted).
+
+    Touches no other record. Returns True when a record was removed.
+    """
+    store = load_store()
+    if store["notes"].pop(note_id, None) is None:
+        return False
+    save_store(store)
+    return True
+
+
+def start_note_meta(note_id: str, **updates) -> Dict[str, Any]:
+    """Record a brand-new note, discarding any stale record under the same id.
+
+    A deleted note can leave its record behind; a new note must not inherit its
+    old status, P&L or tags. Only call this for a note file that was just created.
+    """
+    store = load_store()
+    if store["notes"].pop(note_id, None) is not None:
+        save_store(store)
+    return set_note_meta(note_id, **updates)
+
+
 def list_notes_meta(
     status: Optional[str] = None,
     symbol: Optional[str] = None,
@@ -265,7 +306,7 @@ def list_notes_meta(
     _migrate_existing_notes(store)
 
     results = []
-    for meta in store["notes"].values():
+    for meta in _live_notes(store):
         if status and meta.get("status") != status:
             continue
         if symbol and meta.get("symbol", "").upper() != symbol.upper():
@@ -293,7 +334,7 @@ def get_stats() -> Dict[str, Any]:
     store = load_store()
     _migrate_existing_notes(store)
 
-    notes = list(store["notes"].values())
+    notes = _live_notes(store)
     total = len(notes)
 
     by_status: Dict[str, int] = {}

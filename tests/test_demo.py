@@ -75,8 +75,10 @@ class DemoExportCase(unittest.TestCase):
         for name in build.DEMO_TEMPLATES:
             with self.subTest(template=name):
                 cli.create_note(name, "sol", "15m", "2026-03-02")
-                written = (self.notes / "2026-03-02-SOL-15M.md").read_text()
-                self.assertEqual(self.out["blank"][name], written)
+                note = self.notes / "2026-03-02-SOL-15M.md"
+                self.assertEqual(self.out["blank"][name], note.read_text())
+                note.unlink()  # `msn new` refuses to reuse an ID, so clear it for the next template
+                store.delete_note_meta("2026-03-02-SOL-15M")
 
     def test_sample_covers_every_field(self):
         for name in build.DEMO_TEMPLATES:

@@ -88,6 +88,7 @@ class TestStatusAndPnl(StoreTestCase):
         self.assertEqual(meta["pnl"]["realized_r"], 1.0)
 
     def test_corrected_stop_updates_saved_r_and_expectancy(self):
+        (store.NOTES_DIR / "n1.md").write_text("# sample\n")  # stats count existing notes only
         store.update_pnl("n1", direction="long", entry=100, stop=90, target=140, exit=120)
         store.set_status("n1", "closed")
 
