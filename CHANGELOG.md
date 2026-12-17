@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `demo/`: a static "Try a sample journal" page (fictional BTC/4H sample; Wyckoff,
+  Price Action and Minimal templates; live Markdown preview; download and reset).
+  Runs entirely in the browser with no backend, storage or analytics, and exports
+  the same Markdown `msn new` writes. Built from `templates/` by `demo/build.py`.
+- `.github/workflows/pages.yml`: deploys `demo/site` to GitHub Pages from `main`
+  only. Needs Settings → Pages → Source → GitHub Actions once. See `demo/README.md`.
+- `tests/test_demo.py`: checks demo exports against the real CLI/store (and the web
+  viewer when installed), plus static/offline and workflow-guard rules.
+
 ### Security
 - Raised the `[web]` install floors so a normal install cannot select releases
   with high or critical advisories: FastAPI, Starlette, python-multipart, h11,

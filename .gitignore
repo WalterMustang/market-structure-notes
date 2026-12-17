@@ -42,3 +42,6 @@ Thumbs.db
 # Notes (optional - some people may want to keep notes private from git)
 # notes/*.md
 # notes/.msn.json
+
+# Demo: generated from templates/ by demo/build.py
+demo/site/templates.js
