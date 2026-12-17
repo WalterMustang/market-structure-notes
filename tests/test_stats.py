@@ -29,6 +29,9 @@ class StatsTestCase(unittest.TestCase):
         self._tmp.cleanup()
 
     def _seed(self, metas):
+        # A note is its Markdown file: stats only count records whose file exists.
+        for m in metas:
+            (store.NOTES_DIR / f"{m['id']}.md").write_text("# sample\n")
         store.save_store({"version": 1, "notes": {m["id"]: m for m in metas}})
 
     def test_expectancy_and_win_rate(self):

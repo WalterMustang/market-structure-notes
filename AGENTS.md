@@ -33,7 +33,8 @@ CI (`.github/workflows/ci.yml`, Python 3.10 to 3.12) runs the tests, the CLI smo
 
 - Never delete or rewrite user `.md` notes in migrations or refactors. `_migrate_existing_notes` and `_ensure_schema()` must stay safe and idempotent; backfill only missing fields.
 - `rr` and `realized_r` are derived from price fields, but a manually supplied value is never overwritten. Expectancy is the mean `realized_r` over closed trades.
-- Note ID is the filename stem `YYYY-MM-DD-SYMBOL-TIMEFRAME`, used as store key, CLI argument and web route. `msn new` overwrites an existing note with the same ID.
+- Note ID is the filename stem `YYYY-MM-DD-SYMBOL-TIMEFRAME`, used as store key, CLI argument and web route. `create_note()` (used by `msn new` and the web create form) creates the file exclusively and raises `DuplicateNoteError` instead of overwriting, so never write a note file or its record without going through it.
+- Stats and listings (`list_notes_meta()`, `get_stats()`) count only records whose Markdown file exists; a record left by a deleted note is ignored, not rewritten. The web delete route also removes that note's own record via `delete_note_meta()`.
 - `template_hash` (short sha256 of the template at creation) and `[[NOTE-ID]]` cross-references must be preserved.
 - Paths are anchored to the repo: `cli.py` and `store.py` each define `ROOT` and their own `NOTES_DIR`. Tests must patch `store.NOTES_DIR` / `store.STORE_FILE` and, for CLI file I/O, `cli.NOTES_DIR` and `cli.ROOT`.
 - Exports and `msn import --from <dir>` are read-only with respect to `notes/`.

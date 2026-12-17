@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Creating a note for a date/symbol/timeframe that already exists (CLI `msn new` or
+  the web "New Note" form) no longer overwrites the original Markdown or resets its
+  status. It is refused with a clear message: the CLI exits 1 and suggests
+  `msn edit <id>`; the web viewer shows a 409 page with a link to open the existing
+  note. A different symbol, timeframe or date still creates a new note. (#13)
+- Deleting a note in the web viewer now removes that note's own metadata record, and
+  listings, totals and closed-trade stats count only notes whose Markdown file exists.
+  Records already orphaned by earlier deletes are ignored, not rewritten or removed,
+  and count again if the file comes back. A new note under a previously deleted ID
+  starts fresh instead of inheriting the old status, P&L and tags. `msn import` is
+  unchanged. (#14)
+
+### Changed
+- README links the live demo near the top.
+
 ### Added
 - `demo/`: a static "Try a sample journal" page (fictional BTC/4H sample; Wyckoff,
   Price Action and Minimal templates; live Markdown preview; download and reset).

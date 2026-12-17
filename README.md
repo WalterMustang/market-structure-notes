@@ -6,6 +6,10 @@ A clean, local-first tool for writing consistent market structure notes using re
 
 **Public repo:** https://github.com/WalterMustang/market-structure-notes
 
+## [Try a sample journal](https://waltermustang.github.io/market-structure-notes/)
+
+Edit a fictional sample note in your browser and download it as Markdown, with no install and no upload (it runs entirely in the page; [how the demo works](demo/README.md)).
+
 ---
 
 ## Why this exists
@@ -40,8 +44,6 @@ msn serve
 ```
 
 Then open http://localhost:8765 — the web viewer now shows status, P&L, tags, and lets you change status or log P&L directly from the browser.
-
-**Try it without installing:** a static, browser-only sample journal lives in [`demo/`](demo/README.md). It saves nothing and sends nothing; you can download the Markdown it makes.
 
 ---
 

@@ -26,6 +26,8 @@ from msn.store import (
     update_pnl,
     add_tag,
     set_note_meta,
+    start_note_meta,
+    delete_note_meta,
     get_note_meta,
     load_store,
     save_store,
@@ -141,6 +143,18 @@ def substitute(template: str, values: dict) -> str:
     return re.sub(r"\{\{(\w+)\}\}", replacer, template)
 
 
+class DuplicateNoteError(ValueError):
+    """A note with this date/symbol/timeframe (the note ID) already exists."""
+
+    def __init__(self, note_id: str):
+        self.note_id = note_id
+        super().__init__(
+            f"Note {note_id} already exists (notes/{note_id}.md). Nothing was changed. "
+            f"Keep working on it with `msn edit {note_id}` (or open it in the web viewer), "
+            "or use a different --symbol, --timeframe or --date for a new note."
+        )
+
+
 def create_note(template_name: str, symbol: str, timeframe: str, date_str: str = None):
     ensure_notes_dir()
     if date_str is None:
@@ -163,11 +177,18 @@ def create_note(template_name: str, symbol: str, timeframe: str, date_str: str =
 
     filename = f"{date_str}-{symbol.upper()}-{timeframe.upper()}.md"
     filepath = NOTES_DIR / filename
-    filepath.write_text(content)
-
-    # Register in the metadata store (v0.1 + v0.2 template versioning)
     note_id = filename.replace(".md", "")
-    set_note_meta(
+    # Exclusive create: an existing note (or dangling link) with this ID is never
+    # overwritten, and its metadata is not touched either. Shared by the CLI and web.
+    try:
+        with filepath.open("x") as fh:
+            fh.write(content)
+    except FileExistsError:
+        raise DuplicateNoteError(note_id) from None
+
+    # Register in the metadata store (v0.1 + v0.2 template versioning). A record
+    # left behind by a deleted note with this ID is replaced, not inherited.
+    start_note_meta(
         note_id,
         status="idea",
         symbol=symbol.upper(),
@@ -1114,6 +1135,22 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
     async def create_from_web(template: str = Form(...), symbol: str = Form(...), timeframe: str = Form(...)):
         try:
             create_note(template, symbol, timeframe)
+        except DuplicateNoteError as e:
+            nid = _esc(e.note_id)
+            body = f"""
+            <div class="max-w-xl mx-auto bg-zinc-900 rounded-3xl p-8 mt-8">
+                <h1 class="text-xl font-semibold mb-2">That note already exists</h1>
+                <p class="text-zinc-400 mb-6">There is already a note for
+                    <span class="font-mono text-white">{nid}</span>. Nothing was created and the
+                    existing note was left exactly as it was.</p>
+                <div class="flex gap-3">
+                    <a href="/edit/{_esc(_q(e.note_id))}.md"
+                       class="px-5 py-2 bg-white text-zinc-950 rounded-2xl text-sm font-medium hover:bg-zinc-200">Open the existing note</a>
+                    <a href="/" class="px-5 py-2 rounded-2xl text-sm bg-zinc-800 hover:bg-zinc-700">Back to notes</a>
+                </div>
+                <p class="text-sm text-zinc-500 mt-6">To start a different note, use another symbol or timeframe.</p>
+            </div>"""
+            return HTMLResponse(Template(BASE_HTML).render(content=body, templates=list_templates()), status_code=409)
         except (ValueError, FileNotFoundError) as e:
             return PlainTextResponse(str(e), status_code=400)
         return RedirectResponse("/", status_code=303)
@@ -1123,6 +1160,9 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         path = _safe_note_path(filename)
         if path and path.exists():
             path.unlink()
+            # Drop the deleted note's own record so it stops counting in the
+            # listing, totals and closed-trade stats. Other records are untouched.
+            delete_note_meta(path.stem)
         return RedirectResponse("/", status_code=303)
 
     # === v0.1: Status & P&L updates from web ===
@@ -1320,6 +1360,8 @@ def main():
     if args.cmd == "new":
         try:
             create_note(args.template, args.symbol, args.timeframe, args.date)
+        except DuplicateNoteError as e:
+            parser.exit(1, f"msn new: error: {e}\n")
         except ValueError as e:
             parser.error(str(e))
     elif args.cmd == "list":
