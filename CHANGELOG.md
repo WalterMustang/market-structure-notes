@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README links the live demo near the top.
 
 ### Added
+- `skills/market-note-to-journal`: a portable Agent Skill (`SKILL.md`) that turns rough
+  observations into a reviewable note in the existing templates. Preview by default,
+  observation / interpretation / paper-trade plan kept apart, missing details marked
+  `unknown`, private details left out, no overwrite. Includes three fictional examples
+  and `tests/test_market_note_skill.py`. No CLI, viewer or format change.
 - `demo/`: a static "Try a sample journal" page (fictional BTC/4H sample; Wyckoff,
   Price Action and Minimal templates; live Markdown preview; download and reset).
   Runs entirely in the browser with no backend, storage or analytics, and exports
