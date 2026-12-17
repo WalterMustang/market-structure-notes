@@ -26,6 +26,7 @@ CI (`.github/workflows/ci.yml`, Python 3.10 to 3.12) runs the tests, the CLI smo
 - `msn/cli.py` is the live entrypoint (`msn = "msn.cli:main"`): argparse CLI with 12 subcommands in `main()` plus the whole web viewer in `create_app()` (FastAPI imported lazily so the core stays dependency-free). Keep `--help` text in sync.
 - `msn/store.py` is the single source of truth for metadata (status, P&L, tags, timestamps) in `notes/.msn.json`.
 - `notes/` holds user notes as plain `.md`; `templates/` holds auto-discovered templates (packaged as `msn/templates` in the wheel); `examples/` is reference only.
+- `demo/` is the static browser demo (`demo/site` is the only folder published to GitHub Pages by `.github/workflows/pages.yml`, from `main` only). It imports nothing from `msn/`, reads `templates/` through `demo/build.py`, and must stay backend-free, storage-free and relative-path only. See `demo/README.md`; `tests/test_demo.py` guards it.
 - `scripts/msn.py`, `PROJECT.md` and `project.yaml` are stale v1.0.0 artifacts; do not edit them for current work. `preview/server.py` is a Starchild preview wrapper, not the entrypoint.
 
 ## Invariants

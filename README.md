@@ -41,6 +41,8 @@ msn serve
 
 Then open http://localhost:8765 — the web viewer now shows status, P&L, tags, and lets you change status or log P&L directly from the browser.
 
+**Try it without installing:** a static, browser-only sample journal lives in [`demo/`](demo/README.md). It saves nothing and sends nothing; you can download the Markdown it makes.
+
 ---
 
 ## Features (v0.1 complete)
