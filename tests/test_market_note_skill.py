@@ -140,6 +140,7 @@ class SkillPackageCase(unittest.TestCase):
             self.assertIn(needed, fm["description"].lower())
 
     def test_only_markdown_no_code_or_dependencies(self):
+        self.assertEqual(sorted(p.name for p in SKILL.parent.iterdir()), ["README.md", "market-note-to-journal"])
         files = sorted(str(p.relative_to(SKILL)) for p in SKILL.rglob("*") if p.is_file())
         self.assertEqual(files, [
             "SKILL.md",
