@@ -26,6 +26,8 @@ Most traders write notes in random Markdown files or Notion. Over time it become
 
 ## Quick start
 
+New to the journal? Follow the [first paper-trade walkthrough](docs/first-paper-trade.md) to record two fictional trades and review the results in an isolated workspace.
+
 ```bash
 pip install -e .
 msn --help
