@@ -58,4 +58,8 @@ python -m msn.cli stats
 
 The CLI should show **1 win, 1 loss, 0 breakevens**, and **+0.50R per trade** over 2 trades: `(+2 − 1) / 2`. That's the *expectancy* reported for these two closed notes, not a prediction about future trades.
 
+## 5. Turn the results into one thing to practice
+
+Numbers say what happened, not what to do next. Use the [weekly review worksheet](weekly-review-worksheet.md) to check whether each trade followed its plan and to pick one thing to practice; here is a [fictional filled example](weekly-review-example.md). Your two practice notes belong to the week you closed them, not the March dates in their IDs.
+
 When you finish, you can discard both scratch directories. Your existing journal is untouched.

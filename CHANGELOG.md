@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README links the live demo near the top.
 
 ### Added
+- `docs/weekly-review-worksheet.md`: a copyable weekly paper-trade review worksheet,
+  with a fictional filled example in `docs/weekly-review-example.md`, linked from the
+  first paper-trade walkthrough. It separates trading outcomes from execution and
+  works with existing commands. (#22)
 - `skills/market-note-to-journal`: a portable Agent Skill (`SKILL.md`) that turns rough
   observations into a reviewable note in the existing templates. Preview by default,
   observation / interpretation / paper-trade plan kept apart, missing details marked
