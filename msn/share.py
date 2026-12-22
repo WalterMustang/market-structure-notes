@@ -10,7 +10,7 @@ import math
 import re
 from collections import Counter
 from html import unescape
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 SHARE_FILENAME = "shared-note.md"
 
@@ -26,21 +26,27 @@ _NUMBERS = (("entry", "Entry"), ("stop", "Stop"), ("target", "Target"), ("exit",
             ("rr", "Planned R:R"), ("realized_r", "Realized R"))
 
 # --- Hidden or active content in the note text ---
+# "[label]:" at the start of a line, including inside a quote or list item.
+_DEFINITION = r"^[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?\[[^\]\n]*\]:"
 _COMMENTS = (
     re.compile(r"<!--.*?(?:-->|\Z)", re.S),                  # HTML (unclosed runs to the end)
     re.compile(r"%%.*?%%", re.S),                            # Obsidian
-    re.compile(r"^ {0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)(?:[ \t].*)?$", re.M),   # [//]: # (text)
+    re.compile(_DEFINITION + r"[ \t]*(?:#|<>)(?:[ \t].*)?$", re.M),   # [//]: # (text)
 )
 _HTML = (
     re.compile(r"<(script|style|template|iframe|object|svg)\b.*?(?:</\1\s*>|\Z)", re.S | re.I),
-    re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])[^<>]*>"),   # not <https://...>
+    # Any tag, known or not, but neither <https://...> nor a comparison such as
+    # "<VAH and RSI >50": two or more bare words and no "=" carry no attribute value.
+    re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])(?!(?:[ \t]+[^\s<>=/]+){2,}[ \t]*>)[^<>]*>"),
 )
-_LINK_TARGET = re.compile(r"(\]\(\s*<?|^ {0,3}\[[^\]\n]*\]:[ \t]*<?|<(?=[A-Za-z][\w+.-]*:))([^\s)>]+)", re.M)
+_LINK_TARGET = re.compile(r"(\]\(\s*<?|" + _DEFINITION + r"[ \t]*(?:\n[ \t>]*)?<?|<(?=[A-Za-z][\w+.-]*:))([^\s)>]+)", re.M)
 _SAFE_SCHEMES = {"http", "https", "mailto"}
 _WIKI_LINK = re.compile(r"!?\[\[[^\]\n]{0,200}\]\]")
 _NOTE_ID = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_.]+-[A-Za-z0-9_]+(?:\.md\b)?")
 # Runs to a delimiter, not a space: "C:\Users\Jane Doe\x.png" must not leave "Doe".
-_LOCAL_PATH = re.compile(r"(?:file://|(?<![\w.])(?:~|/Users|/home)/|\b[A-Za-z]:\\)[^\n)>\"'\]|,;]*", re.I)
+_LOCAL_PATH = re.compile(
+    r"(?:file://|(?<![\w.])(?:~|/Users|/home|/root|/Volumes|/media|/mnt|/run/media|/private|/var/home)/"
+    r"|\b[A-Za-z]:(?:\\|/(?!/))|(?<![\w\\])\\\\[\w.-]+\\)[^\n)>\"'\]|,;]*", re.I)
 
 # --- Labels that mark a line, table or section as account, size or money detail ---
 _SENSITIVE_WORDS = {
@@ -52,7 +58,9 @@ _SENSITIVE_PHRASE = re.compile(
     r"\b(?:position|trade|order) siz(?:e|es|ing)\b"
     r"|\b(?:client|customer|user|member|order|trade|ticket|position|transaction|tx) "
     r"(?:id|ids|no|number|ref|reference)\b"
-    r"|\bapi (?:key|secret|token)\b|\bnet (?:worth|liq)\b"
+    r"|\bapi (?:key|secret|token)\b|\bnet (?:worth|liq|liquidation|liquidity|profit|loss)\b"
+    r"|\b(?:un)?realized (?:profit|loss|gain)\b|\bbuying power\b|\bcapital at risk\b"
+    r"|\b(?:position|trade|order) value\b|\bnumber of (?:contracts|shares|units)\b"
     r"|\brisk (?:amount|percent|pct|per trade|usd|capital)\b|\bamount risked\b"
 )
 _SENSITIVE_ALONE = re.compile(   # ordinary market words unless they are the whole label
@@ -64,6 +72,11 @@ _SENSITIVE_ALONE = re.compile(   # ordinary market words unless they are the who
 _LINE_PREFIX = re.compile(r"^[\s>]*(?:(?:[-*+]|[0-9]+[.)])\s+)?(?:\[[ xX]\]\s+)?")
 _LIST_ITEM = re.compile(r"^[\s>]*(?:[-*+]|[0-9]+[.)])\s")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.*))?$")
+_QUOTE = re.compile(r"^\s*(?:>\s?)+")
+_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)\s*$")   # makes the line above it a heading
+_TABLE_RULE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
+_ADDRESS = re.compile(r"^[\s>]*[a-z][a-z0-9+.-]*:(?://|\S{20})", re.I)   # a URL or wallet URI, not a label
+_FENCE = re.compile(r"^[\s>]*(?:(?:[-*+]|[0-9]+[.)])\s+)?(`{3,}|~{3,})(.*)$")
 _HEADER_LINE = re.compile(r"^([^\s:#>*|+-][^:\n]{0,40}):(?:\s+(.*))?$")
 
 
@@ -83,13 +96,68 @@ def _is_sensitive(label: str) -> bool:
 
 
 def _labels(line: str) -> List[Tuple[str, str]]:
-    """``label: value`` pairs on a line, including several separated by , ; or |."""
+    """``label: value`` pairs on a line, including several on the same line."""
     pairs = []
     for part in re.split(r"[,;|]", _LINE_PREFIX.sub("", line)):
-        label, sep, value = re.sub(r"[*`]", "", part).replace("：", ":").replace("=", ":").partition(":")
-        if sep:
-            pairs.append((label, value.strip()))
+        part = re.sub(r"(?<=\w) ?#(?=\w)", ":", re.sub(r"[*`]", "", part))   # "Account #42"
+        segments = part.replace("：", ":").replace("=", ":").split(":")
+        for n, label in enumerate(segments[:-1]):
+            value = segments[n + 1].strip()
+            pairs.append((label, value))
+            # A later label follows the previous value: "Entry: 100 Size: 2", "Stop 95. Size: 2".
+            tail = label[-200:]
+            pairs.append((re.split(r"[0-9]\S*\s+|[.!?]\s+", tail)[-1], value))
+            if n and tail.split():
+                pairs.append((tail.split()[-1], value))
     return pairs
+
+
+def _heading(lines: List[str], i: int) -> Optional[Tuple[int, str, bool]]:
+    """``(level, text, quoted)`` when a heading starts at line i, in # or underlined style."""
+    quoted = lines[i].lstrip().startswith(">")
+    line = _QUOTE.sub("", lines[i])
+    match = _HEADING.match(line)
+    if match:
+        return len(match.group(1)), match.group(2) or "", quoted
+    below = lines[i + 1] if i + 1 < len(lines) else ""
+    if quoted != below.lstrip().startswith(">"):
+        return None
+    below = _QUOTE.sub("", below)
+    if (not line.strip() or "|" in line or _LIST_ITEM.match(line) or _UNDERLINE.match(line)
+            or line.partition(":")[2].strip() or not _UNDERLINE.match(below)):
+        return None
+    return (1 if "=" in below else 2), line, quoted
+
+
+def _fences(lines: List[str]) -> Dict[int, int]:
+    """Closed code fences: ``{first line: line after the last}``. An unclosed one is ignored."""
+    fences: Dict[int, int] = {}
+    start, mark = -1, ""
+    for i, line in enumerate(lines):
+        match = _FENCE.match(line)
+        if not match:
+            continue
+        run, rest = match.groups()
+        if start < 0:
+            if run[0] == "~" or "`" not in rest:
+                start, mark = i, run
+        elif run[0] == mark[0] and len(run) >= len(mark) and not rest.strip():
+            fences[start] = i + 1
+            start = -1
+    return fences
+
+
+def _table_end(lines: List[str], i: int) -> int:
+    """The line after the table starting at line i, or i when there is none."""
+    def row(n):
+        return _LINE_PREFIX.sub("", lines[n]) if n < len(lines) else ""
+
+    ruled = "|" in row(i) and "|" in row(i + 1) and _TABLE_RULE.match(row(i + 1))
+    end = i
+    while end < len(lines) and (row(end).startswith("|") or (
+            ruled and row(end).strip() and not _heading(lines, end))):
+        end += 1
+    return end
 
 
 def _indent(line: str) -> int:
@@ -99,18 +167,34 @@ def _indent(line: str) -> int:
 
 def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
     out: List[str] = []
+    fences = _fences(lines)
+    in_fence = {n for start, end in fences.items() for n in range(start, end)}
+
+    def heading_at(n):   # "# text" in a code block is a comment, not a heading
+        return None if n in in_fence else _heading(lines, n)
+
     i = 0
     while i < len(lines):
         line = lines[i]
 
-        heading = _HEADING.match(line)
+        if i in fences:
+            inner = (_HEADING.match(_QUOTE.sub("", code)) for code in lines[i:fences[i]])
+            if any(m and _is_sensitive((m.group(2) or "").partition(":")[0]) for m in inner):
+                removed["sensitive"] += 1
+                i = fences[i]
+                continue
+
+        heading = heading_at(i)
         if heading:
-            if _is_sensitive((heading.group(2) or "").partition(":")[0]):
+            level, text, quoted = heading
+            if _is_sensitive(text.partition(":")[0]):
                 removed["sensitive"] += 1
                 i += 1
                 while i < len(lines):
-                    nested = _HEADING.match(lines[i])
-                    if nested and len(nested.group(1)) <= len(heading.group(1)):
+                    if quoted and not lines[i].lstrip().startswith(">"):
+                        break
+                    nested = heading_at(i)
+                    if nested and nested[0] <= level and nested[2] == quoted:
                         break
                     i += 1
                 continue
@@ -118,14 +202,13 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
             i += 1
             continue
 
-        if line.lstrip().startswith("|"):
+        end = _table_end(lines, i)
+        if end > i:
             # Dropping one row or cell could leave its values behind, so drop the table.
-            end = i
-            while end < len(lines) and lines[end].lstrip().startswith("|"):
-                end += 1
             table = lines[i:end]
-            cells = [re.sub(r"[*`]", "", c) for row in table for c in row.split("|")]
-            if any(_is_sensitive(c.partition(":")[0]) for c in cells):
+            cells = [re.sub(r"[*`]", "", c).partition(":")[0] for row in table for c in row.split("|")]
+            labels = [label for row in table for label, _ in _labels(row)]
+            if any(_is_sensitive(label) for label in cells + labels):
                 removed["sensitive"] += 1
             else:
                 out.extend(table)
@@ -140,17 +223,24 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
 
         removed["sensitive"] += 1
         i += 1
-        # The value may sit below its label: indented, or directly under a bare "Label:".
+        # The value may sit below its label: indented, or directly under a bare "Label:",
+        # or as a list under a bare "Label:", with or without a blank line between.
         bare = not pairs[-1][1] and not _LIST_ITEM.match(line)
+        first = i + 1 if i < len(lines) and not lines[i] else i
+        listed = bare and first < len(lines) and _LIST_ITEM.match(lines[first]) is not None
+        if bare and first in fences:
+            i = fences[first]
+            continue
         while i < len(lines):
             following = lines[i]
             if not following:   # blank lines are already single
                 after = lines[i + 1] if i + 1 < len(lines) else ""
-                if _indent(after) <= _indent(line):
+                if _indent(after) <= _indent(line) and not (listed and _LIST_ITEM.match(after)):
                     break
                 bare = False
-            elif _indent(following) <= _indent(line) and (
-                    not bare or _HEADING.match(following) or _labels(following)):
+            elif _indent(following) <= _indent(line) and not (listed and _LIST_ITEM.match(following)) and (
+                    not bare or heading_at(i)
+                    or (_labels(following) and not _ADDRESS.match(following))):
                 break
             i += 1
     return out

@@ -149,11 +149,53 @@ Realized R: 2.0
                 self.assertIn("- keep two", document)
                 self.assertEqual(removed, {"sensitive": 1})
 
+    def test_sensitive_values_in_other_markdown_forms(self):
+        for line in ("Accounts:\n- Main: 42\n- Spare: 42", "Accounts:\n\n- Main: 42\n\n- Spare: 42",
+                     "Broker:\nhttps://broker.example/u/42", "- Entry: 100 Size: 42",
+                     "- Direction: long Size: 42", "- Plan: size: 42", "- Stop 95. Size: 42",
+                     "Account | Balance\n--- | ---\nA | 42", "> | Account | B |\n> |---|---|\n> | A | 42 |",
+                     "Account\n-------\n42", "> ## Account\n> 42", "Net liquidation: 42",
+                     "- Account #42", "Buying power: 42", "Realized profit: 42", "Number of contracts: 42"):
+            with self.subTest(line=line):
+                document, removed = share(f"# T\n\n## S\n- keep one\n\n{line}\n\n## Next\n- keep two\n")
+                self.assertNotIn("42", document)
+                self.assertIn("- keep one", document)
+                self.assertIn("## Next\n- keep two", document)
+                self.assertEqual(removed, {"sensitive": 1})
+
+    def test_removal_stops_at_the_next_part_of_the_note(self):
+        for line in ("Account\n---\n42\n\nLevels\n---\nkeep", "Size: 42\n---\nkeep", "Size: 42\nSetup: keep",
+                     "Account:\n42\n\n- keep", "> ## Account\n> 42\n\nkeep"):
+            with self.subTest(line=line):
+                document = share(f"# T\n\n## S\n{line}\n")[0]
+                self.assertNotIn("42", document)
+                self.assertIn("keep", document)
+
+    def test_code_fences_are_not_read_as_headings(self):
+        for line in ("## Account\n```\n# export\nid 42\n```", "Account:\n```\nid 42\n\nid 42\n```",
+                     "Account:\n\n```\n42\n```", "```\n# Account sync\n42\n```"):
+            with self.subTest(line=line):
+                document, removed = share(f"# T\n\n## S\n{line}\n\n## Next\n- keep\n")
+                self.assertEqual(document.replace("\n\n", "\n"), "# T\n## S\n## Next\n- keep\n")
+                self.assertEqual(removed, {"sensitive": 1})
+        text = "# T\n\n## S\n```\n# setup\nx\n```\n- keep\n"
+        self.assertEqual(share(text), (text, {}))
+        self.assertNotIn("42", share("# T\n\n```\nunclosed\n\n## Account\n42\n")[0])
+
+    def test_quoted_and_wrapped_definitions(self):
+        for line in ("> [//]: # (SECRET)", "- [//]: # (SECRET)", "> [r]: javascript:SECRET", "[r]:\n  javascript:SECRET"):
+            with self.subTest(line=line):
+                self.assertNotIn("SECRET", share(f"# T\n\n## S\n{line}\n")[0])
+        self.assertIn("> [r]: https://example.com/a", share("# T\n\n## S\n> [r]: https://example.com/a\n")[0])
+
     def test_ordinary_market_wording_is_kept(self):
         for line in ("- Equal highs: 100", "- Equity markets: weak", "- Range size: 20 points",
                      "- Balance area: 90 to 100", "- Exchange inflows: rising", "- COT positioning: long",
                      "price < 100 and > 90", "- Chart: https://example.com/home/x",
-                     "- Link: <https://example.com>", "| Level | Price |\n|---|---|\n| VAH | 100 |"):
+                     "- Link: <https://example.com>", "| Level | Price |\n|---|---|\n| VAH | 100 |",
+                     "Level | Price\n--- | ---\nVAH | 100", "Levels\n------\n- VAH: 100",
+                     "- Chart: https://example.com/a?b=c", "- Session: 09:30 open: strong",
+                     "- Long if price <VAH and RSI >50"):
             with self.subTest(line=line):
                 self.assertIn(line, share(f"# T\n\n## S\n{line}\n")[0])
 
@@ -175,6 +217,13 @@ Realized R: 2.0
         for kept in ("shown", "(https://example.com/a)", "(mailto:a@example.com)", "(chart.png)"):
             self.assertIn(kept, document)
 
+    def test_unusual_tags_are_still_removed(self):
+        for tag in ("<x onclick=bad()>", "<x a b onclick=bad()>", "<x a b onclick = bad()>", "<div hidden>",
+                    "<br/>", "</div>", "<x\na\nonclick=bad()>", "<script async defer>bad()</script>",
+                    "<iframe a b>bad"):
+            with self.subTest(tag=tag):
+                self.assertEqual(share(f"# T\n\n## S\nkeep{tag}\n")[0], "# T\n\n## S\nkeep\n")
+
     def test_comments_cannot_hide_behind_each_other(self):
         for text in ("<!-<!-- x -->- SECRET -->", "<!-- SECRET", "<!-- a\nSECRET\n-->", "%%<!-- %% SECRET -->",
                      "<scr<b x>ipt>SECRET</script>"):
@@ -185,12 +234,16 @@ Realized R: 2.0
         self.assertEqual(share("# T\n" + "<!-" * 3000 + "- SECRET -->" * 3000)[0], "# Shared note\n")
         started = time.monotonic()
         for text in ("[[" * 50_000, "(" * 100_000 + ": 1", "# " + "#" * 100_000 + "x",
-                     "T\n\n## x" + " " * 100_000 + "x", "\n" * 100_000 + "x", "- Size: 1\n\n" * 10_000):
+                     "T\n\n## x" + " " * 100_000 + "x", "\n" * 100_000 + "x", "- Size: 1\n\n" * 10_000,
+                     "## S\n" + "1" * 100_000 + ": 1", "a:" * 50_000, "## S\n" + "a | b\n- | -\n" * 10_000,
+                     "Size:\n\n" + "- a: 1\n\n" * 10_000,
+                     "## S\n" + "```a\n" * 20_000, "## S\n" + "```\n# x\n```\n" * 10_000):
             share(text)
         self.assertLess(time.monotonic() - started, 10)   # several of these once took minutes
 
     def test_paths_including_windows_names_with_spaces(self):
-        for path in (r"C:\Users\Jane Example\x.png", "/Users/jane/x.png", "~/notes/x", "file:///srv/jane/x"):
+        for path in (r"C:\Users\Jane Example\x.png", "/Users/jane/x.png", "~/notes/x", "file:///srv/jane/x",
+                     "D:/Trading/jane/x.png", r"\\nas\jane\x.png", "/mnt/c/Users/jane/x", "/Volumes/jane/x"):
             document, removed = share(f"# T\n\n## S\n- shot at {path}\n")
             self.assertIn("- shot at [path removed]\n", document)
             self.assertEqual(removed, {"paths": 1})
