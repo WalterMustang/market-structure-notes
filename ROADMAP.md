@@ -77,8 +77,9 @@ lane fixes both before adding more surface.
 
 ## v0.4 — Sharing & community (optional, much later)
 
-- **Redaction engine** (the reusable, locally-valuable half — build first if anything):
-  strip size/account/identifying detail from a note for safe sharing.
+- **Local redacted copy** (done, unreleased; #18): the web viewer prepares an editable,
+  redacted Markdown copy of one note to download. It is an aid to a manual review, not a
+  guarantee, and it uploads nothing. The items below are not started.
 - Public read-only note viewer (self-hosted or static).
 - Template gallery (community contributions).
 - *Questioned / much later:* social "publish to X / AgentX". Leans against the

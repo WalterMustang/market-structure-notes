@@ -246,6 +246,19 @@ def get_note_meta(note_id: str) -> Optional[Dict[str, Any]]:
     return store["notes"].get(note_id)
 
 
+def peek_note_meta(note_id: str) -> Dict[str, Any]:
+    """One note's stored record, strictly read-only; {} when missing or unreadable.
+
+    Unlike get_note_meta(), this never migrates, backfills, creates or backs up the
+    store, so the file keeps its exact bytes and timestamps.
+    """
+    try:
+        meta = json.loads(STORE_FILE.read_text())["notes"][note_id]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
 def set_note_meta(note_id: str, **updates) -> Dict[str, Any]:
     store = load_store()
     _migrate_existing_notes(store)

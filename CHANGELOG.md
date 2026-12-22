@@ -28,9 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result no longer lowers them.
 
 ### Changed
+- The viewer's export links are labelled "Backup / export (full notes, not redacted)".
+  What they contain is unchanged. (#18)
 - README links the live demo near the top.
 
 ### Added
+- Web viewer: **Share redacted copy** on a note opens an editable Markdown preview and
+  downloads it as `shared-note.md` only on request. Metadata comes from an allowlist;
+  comments, frontmatter, HTML, note IDs, local paths and lines labelled as account, size
+  or money details are left out. It never writes to the note or its metadata, and the
+  page loads nothing external. Redaction is not complete, and the page says so. (#18)
 - `msn stats` takes optional `--tag`, `--from YYYY-MM-DD` and `--to YYYY-MM-DD`
   filters. They summarize matching closed trades with counts with and without
   realized R, win rate and expectancy. Tags match exactly and case-sensitively;

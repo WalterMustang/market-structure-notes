@@ -57,6 +57,18 @@ With no options, `msn stats` covers every note. Any of `--tag`, `--from` or `--t
 - With a date option, closed notes that have no readable `closed_at` are left out and listed by ID.
 - Win rate counts trades with a recorded result; expectancy counts trades with a realized R.
 
+### Share a redacted copy
+
+In the web viewer, open a note and choose **Share redacted copy**. You get an editable Markdown preview; nothing is downloaded until you press the button, and nothing is ever uploaded or posted. The original note and its metadata are not changed.
+
+![The editable preview with its warning and download button, showing a fictional note](docs/images/share-redacted-copy.png)
+
+- **Kept from the metadata:** date, symbol, timeframe, status, direction, result, prices and R values. Everything else is left out, including tags, timestamps, the note ID and unknown fields.
+- **Removed from the text:** frontmatter, unrecognised header fields, comments, HTML, unsafe link targets, and lines, tables or sections labelled as account, size or money details. Note IDs and local file paths become placeholders.
+- **Not caught:** private details in ordinary sentences, such as "risked 2k with Sam". **Read every line first.** Prices, names, dates, links, screenshots, identifiers and free text may still identify you.
+
+This is not a backup. The **Backup / export** links and `msn export` still contain your complete, unredacted notes.
+
 ---
 
 ## Features (v0.1 complete)
@@ -65,6 +77,7 @@ With no options, `msn stats` covers every note. Any of `--tag`, `--from` or `--t
 - **Rich metadata**: Every note has status (idea/paper/closed), P&L fields, and tags
 - **CLI**: `new`, `list` (filter by status/symbol), `stats`, `status`, `pnl`, `tag`, `edit`, `search`, `export`, `import`, `serve`
 - **Web viewer**: Rich cards with status badges, P&L summary, tags + quick status/P&L editing from browser
+- **Share redacted copy** (web viewer): review and edit a redacted Markdown copy of one note, then download it ([details](#share-a-redacted-copy))
 - **Agent skill**: [`market-note-to-journal`](skills/README.md) turns rough observations into a reviewable note in these templates (preview only; works from Claude Code and other agents that use `SKILL.md`)
 - **Extensible**: Drop any `.md` file in `templates/` — the CLI discovers it automatically
 - **Export**: JSON + zip bundles for Obsidian, Notion, or backup
