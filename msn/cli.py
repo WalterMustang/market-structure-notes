@@ -9,7 +9,7 @@ import math
 import re
 from html import escape as _esc
 from urllib.parse import quote as _q
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -1288,6 +1288,64 @@ def serve(port: int = 8765, host: str = "127.0.0.1"):
     uvicorn.run(app, host=host, port=port, proxy_headers=False)
 
 
+def _stats_date(value: str) -> date:
+    """argparse type for --from / --to: a real calendar date written YYYY-MM-DD."""
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise argparse.ArgumentTypeError(f"invalid date {value!r}: use a real date as YYYY-MM-DD")
+
+
+def _stats_tag(value: str) -> str:
+    """argparse type for --tag: an empty tag would look like a filter but match nothing."""
+    if not value.strip():
+        raise argparse.ArgumentTypeError("tag must not be empty")
+    return value
+
+
+def _print_filtered_stats(tag: str = None, date_from: date = None, date_to: date = None) -> None:
+    """Closed-trade summary for `msn stats` with --tag, --from or --to."""
+    stats = get_stats(tag=tag, date_from=date_from, date_to=date_to)
+    perf = stats["performance"]
+    matched = stats["closed_notes"]
+    scored = perf["realized_count"]
+    with_result = perf["wins"] + perf["losses"] + perf["breakevens"]
+
+    print("\n=== Market Structure Notes — Filtered closed trades ===\n")
+    if tag is not None:
+        print(f"Tag:               {tag} (exact, case-sensitive)")
+    if date_from is not None or date_to is not None:
+        print(f"Closed (UTC):      {date_from or 'any'} to {date_to or 'any'} (inclusive)")
+    print(f"Matching trades:   {matched}")
+
+    if not matched:
+        print("\nNo closed trades match, so there is no win rate or expectancy to report.")
+    else:
+        print(f"With realized R:   {scored}")
+        print(f"Missing R:         {matched - scored}")
+        print(f"Wins / Losses / BE / no result:  {perf['wins']} / {perf['losses']} / "
+              f"{perf['breakevens']} / {matched - with_result}")
+        if with_result:
+            print(f"Win rate:          {perf['win_rate']}%  "
+                  f"(wins: {perf['wins']} of {with_result} with a result)")
+        else:
+            print("Win rate:          n/a  (no matching trade has a result)")
+        if scored:
+            print(f"Expectancy:        {perf['expectancy']:+.2f}R per trade  "
+                  f"(over {scored} with realized R)")
+        else:
+            print("Expectancy:        n/a  (no matching trade has a realized R)")
+
+    undated = stats["undated_closed"]
+    if undated:
+        print(f"\nLeft out, no readable closed_at ({len(undated)}):")
+        for note_id in undated:
+            print(f"  {note_id}")
+    print()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Market Structure Notes — structured trading journal (Wyckoff/SMC/ICT)"
@@ -1318,7 +1376,16 @@ def main():
     p_templates = sub.add_parser("templates")
 
     # === New v0.1 commands using the metadata store ===
-    p_stats = sub.add_parser("stats", help="Show statistics (win rate, counts, etc.)")
+    p_stats = sub.add_parser(
+        "stats", help="Show statistics (win rate, counts, etc.)",
+        description="Show statistics. With no options, covers every note. With --tag, "
+                    "--from or --to, summarizes only the closed trades that match.")
+    p_stats.add_argument("--tag", type=_stats_tag,
+                         help="Closed trades with this tag (exact, case-sensitive; one tag)")
+    p_stats.add_argument("--from", dest="date_from", type=_stats_date, metavar="YYYY-MM-DD",
+                         help="Closed on or after this UTC date (uses closed_at)")
+    p_stats.add_argument("--to", dest="date_to", type=_stats_date, metavar="YYYY-MM-DD",
+                         help="Closed on or before this UTC date (uses closed_at)")
 
     p_status = sub.add_parser("status", help="Change the status of a note")
     p_status.add_argument("note_id", help="Note ID (e.g. 2026-05-29-BTC-4H)")
@@ -1372,6 +1439,10 @@ def main():
         export_notes(args.format)
     elif args.cmd == "templates":
         print("\n".join(list_templates()))
+    elif args.cmd == "stats" and (args.tag, args.date_from, args.date_to) != (None, None, None):
+        if args.date_from and args.date_to and args.date_from > args.date_to:
+            p_stats.error(f"--from {args.date_from} is after --to {args.date_to}")
+        _print_filtered_stats(args.tag, args.date_from, args.date_to)
     elif args.cmd == "stats":
         stats = get_stats()
         perf = stats.get("performance", {})

@@ -37,6 +37,7 @@ msn new --template wyckoff --symbol BTC --timeframe 4H
 # v0.1 rich commands
 msn list --status paper --symbol BTC
 msn stats
+msn stats --tag breakout --from 2026-03-01 --to 2026-03-31   # closed trades only
 msn status 2026-05-29-BTC-4H paper
 msn pnl 2026-05-29-BTC-4H --entry 105000 --exit 108500 --rr 2.1 --result win
 msn tag 2026-05-29-BTC-4H liquidity
@@ -46,6 +47,15 @@ msn serve
 ```
 
 Then open http://localhost:8765 — the web viewer now shows status, P&L, tags, and lets you change status or log P&L directly from the browser.
+
+### Filtering statistics
+
+With no options, `msn stats` covers every note. Any of `--tag`, `--from` or `--to` switches to a short summary of **closed** trades only: matching count, with and without realized R, win rate and expectancy, each with its denominator.
+
+- `--tag` matches one whole tag, exactly and case-sensitively (`breakout` does not match `Breakout` or `breakout-retest`).
+- `--from` and `--to` are inclusive UTC calendar dates (`YYYY-MM-DD`), and either can be used alone. They compare against `closed_at`, the first time the note was marked `closed`, not the date in the note ID or the last edit.
+- With a date option, closed notes that have no readable `closed_at` are left out and listed by ID.
+- Win rate counts trades with a recorded result; expectancy counts trades with a realized R.
 
 ---
 

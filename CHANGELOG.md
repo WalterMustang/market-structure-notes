@@ -21,11 +21,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and count again if the file comes back. A new note under a previously deleted ID
   starts fresh instead of inheriting the old status, P&L and tags. `msn import` is
   unchanged. (#14)
+- `msn stats` no longer crashes when an imported note's `closed_at` is a bare number
+  and other closed notes have text timestamps.
+- Win rates by template and by symbol, including the best-templates list, now divide
+  by trades with a recorded result, like the overall rate. A closed trade with no
+  result no longer lowers them.
 
 ### Changed
 - README links the live demo near the top.
 
 ### Added
+- `msn stats` takes optional `--tag`, `--from YYYY-MM-DD` and `--to YYYY-MM-DD`
+  filters. They summarize matching closed trades with counts with and without
+  realized R, win rate and expectancy. Tags match exactly and case-sensitively;
+  dates are inclusive UTC days of `closed_at`, and notes without a readable
+  `closed_at` are listed as left out of a date range. The filters do not change
+  unfiltered output. No web viewer or demo change. (#19)
+- `docs/weekly-review-worksheet.md`: a copyable weekly paper-trade review worksheet,
+  with a fictional filled example in `docs/weekly-review-example.md`, linked from the
+  first paper-trade walkthrough. It separates trading outcomes from execution and
+  works with existing commands. (#22)
 - `skills/market-note-to-journal`: a portable Agent Skill (`SKILL.md`) that turns rough
   observations into a reviewable note in the existing templates. Preview by default,
   observation / interpretation / paper-trade plan kept apart, missing details marked
