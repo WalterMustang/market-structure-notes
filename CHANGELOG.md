@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and count again if the file comes back. A new note under a previously deleted ID
   starts fresh instead of inheriting the old status, P&L and tags. `msn import` is
   unchanged. (#14)
+- `msn stats` no longer crashes when an imported note's `closed_at` is a bare number
+  and other closed notes have text timestamps.
 
 ### Changed
 - README links the live demo near the top.

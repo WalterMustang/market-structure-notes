@@ -86,6 +86,13 @@ class TagFilterTests(_Isolated):
         self.assertEqual(stats["closed_notes"], 1)
         self.assertEqual(stats["undated_closed"], [])
 
+    def test_scalar_tags_value_is_one_whole_tag(self):
+        meta = _meta("g", "2026-03-10T10:00:00Z", "win", 1.0)
+        meta["tags"] = "breakout-retest"   # what importing `tags: breakout-retest` stores
+        self.seed(meta)
+        self.assertEqual(store.get_stats(tag="breakout")["closed_notes"], 0)
+        self.assertEqual(store.get_stats(tag="breakout-retest")["closed_notes"], 1)
+
     def test_output(self):
         out = self.run_stats("--tag", "breakout")
         self.assertIn("Tag:               breakout (exact, case-sensitive)", out)
@@ -148,6 +155,15 @@ class DateFilterTests(_Isolated):
         out = self.run_stats(*WEEK)
         self.assertIn("Left out, no readable closed_at (3):\n  blank\n  junk\n  no-date\n", out)
         self.assertIn("Expectancy:        +2.00R per trade", out)
+
+    def test_numeric_closed_at_does_not_crash_streak_ordering(self):
+        self.seed(
+            _meta("number", 20260310, "win", 1.0, ["x"]),   # imported bare number
+            _meta("text", "2026-03-11T10:00:00Z", "win", 1.0, ["x"]),
+        )
+        self.assertEqual(store.get_stats()["closed_notes"], 2)
+        self.assertEqual(store.get_stats(tag="x")["closed_notes"], 2)
+        self.assertEqual(store.get_stats(date_from=date(2026, 3, 9))["undated_closed"], ["number"])
 
     def test_left_out_notes_respect_the_tag(self):
         self.seed(

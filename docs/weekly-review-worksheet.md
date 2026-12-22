@@ -4,9 +4,11 @@ A review answers two different questions: **what happened**, and **what should I
 
 ## 1. Pick a week
 
-Use Monday to Sunday, in UTC. A trade belongs to the week of its `closed_at`: the first time you ran `msn status <ID> closed`. That is not the date in the note ID, and if you logged the close late, it is not when the paper exit happened.
+Use Monday to Sunday, in UTC. A trade belongs to the week of its `closed_at`: the first time it was marked `closed`, with `msn status <ID> closed` or in the web viewer. That is not the date in the note ID, and if you logged the close late, it is not when the paper exit happened.
 
 ## 2. Find the closed notes
+
+If you run the tool as `python -m msn.cli`, as in the walkthrough's practice workspace, type that wherever this page says `msn`.
 
 ```sh
 msn list --status closed
@@ -33,7 +35,7 @@ Then open each note from your week and read what you wrote:
 msn edit <ID>   # uses $EDITOR; without one, it prints the file's path
 ```
 
-If you run the tool as `python -m msn.cli`, as in the walkthrough, use that in place of `msn`. The export contains the full text of every note, so keep it private and delete it when you're done.
+The export contains the full text of every note, so keep it private and delete it when you're done.
 
 ## 3. Copy and fill in
 

@@ -358,7 +358,12 @@ def _filter_closed(
     for n in notes:
         if n.get("status") != "closed":
             continue
-        if tag is not None and tag not in n.get("tags", []):
+        tags = n.get("tags")
+        if not isinstance(tags, list):
+            # Imported `tags: x` frontmatter is stored as a scalar. Treat it as
+            # one whole tag, so "breakout" does not match "breakout-retest".
+            tags = [] if tags is None else [str(tags)]
+        if tag is not None and tag not in tags:
             continue
         if date_from is not None or date_to is not None:
             closed_on = _utc_date(n.get("closed_at"))
@@ -516,7 +521,8 @@ def get_stats(
                 closed_trades.append({
                     "id": n.get("id"),
                     # Order by when the trade actually closed; fall back to last edit.
-                    "closed_at": n.get("closed_at") or n.get("updated_at", ""),
+                    # str(): an imported bare number would not sort against text.
+                    "closed_at": str(n.get("closed_at") or n.get("updated_at") or ""),
                     "symbol": n.get("symbol", ""),
                     "template": n.get("template", "") or "unknown",
                     "result": result,
