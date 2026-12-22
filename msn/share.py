@@ -10,7 +10,7 @@ import math
 import re
 from collections import Counter
 from html import unescape
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 SHARE_FILENAME = "shared-note.md"
 
@@ -26,8 +26,8 @@ _NUMBERS = (("entry", "Entry"), ("stop", "Stop"), ("target", "Target"), ("exit",
             ("rr", "Planned R:R"), ("realized_r", "Realized R"))
 
 # --- Hidden or active content in the note text ---
-# "[label]:" at the start of a line, including inside a quote or list item.
-_DEFINITION = r"^[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?\[[^\]\n]*\]:"
+# "[label]:" at the start of a line, including inside nested quotes and list items.
+_DEFINITION = r"^(?:[ \t>]|(?:[-*+]|[0-9]+[.)])[ \t])*\[(?:\\.|[^\]\\\n])*\]:"
 _COMMENTS = (
     re.compile(r"<!--.*?(?:-->|\Z)", re.S),                  # HTML (unclosed runs to the end)
     re.compile(r"%%.*?%%", re.S),                            # Obsidian
@@ -38,15 +38,21 @@ _HTML = (
     # Any tag, known or not, but neither <https://...> nor a comparison such as
     # "<VAH and RSI >50": two or more bare words and no "=" carry no attribute value.
     re.compile(r"</?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])(?!(?:[ \t]+[^\s<>=/]+){2,}[ \t]*>)[^<>]*>"),
+    re.compile(r"<(?:\?|![A-Za-z\[])[^<>]*>"),                # <?...?>, <!X ...>, <![CDATA[...]]>
 )
+# Openers the patterns above cannot pair up, such as <img alt="a<b" onerror=...>. They are
+# escaped, so they show as text instead of being live or hidden.
+_LEFTOVER_TAG = re.compile(
+    r"<(?=\?|![A-Za-z\[]|/?[A-Za-z](?:[^\s/>]{0,100}\s|[^\s/>:]{0,100}/)[^>]{0,1000}=)")
 _LINK_TARGET = re.compile(r"(\]\(\s*<?|" + _DEFINITION + r"[ \t]*(?:\n[ \t>]*)?<?|<(?=[A-Za-z][\w+.-]*:))([^\s)>]+)", re.M)
 _SAFE_SCHEMES = {"http", "https", "mailto"}
 _WIKI_LINK = re.compile(r"!?\[\[[^\]\n]{0,200}\]\]")
 _NOTE_ID = re.compile(r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9_.]+-[A-Za-z0-9_]+(?:\.md\b)?")
-# Runs to a delimiter, not a space: "C:\Users\Jane Doe\x.png" must not leave "Doe".
+# Runs to a delimiter, not a space: "C:\Users\Jane Doe\x.png" must not leave "Doe". A comma or
+# apostrophe inside a folder name ("Doe, Jane\", "O'Brien/") does not end it either.
 _LOCAL_PATH = re.compile(
     r"(?:file://|(?<![\w.])(?:~|/Users|/home|/root|/Volumes|/media|/mnt|/run/media|/private|/var/home)/"
-    r"|\b[A-Za-z]:(?:\\|/(?!/))|(?<![\w\\])\\\\[\w.-]+\\)[^\n)>\"'\]|,;]*", re.I)
+    r"|\b[A-Za-z]:(?:\\|/(?!/))|(?<![\w\\])\\\\[\w.-]+\\)(?:[^\n)>\"'\]|,;]|[,'] ?[\w.-]{1,40}(?: [\w.-]{1,40})?[\\/])*", re.I)
 
 # --- Labels that mark a line, table or section as account, size or money detail ---
 _SENSITIVE_WORDS = {
@@ -81,7 +87,8 @@ _TRADE_PAIR = re.compile(
     r"(?=\s*(?:$|[,;|])|\s+[A-Za-z][\w&/]*(?: [\w&/]+){0,2}\s*[:=])", re.I)
 # Not removed, only pointed out: these are often fine, and often not.
 _LOOK_AGAIN = re.compile(
-    r"[$€£¥₿]\s?[0-9]|\b[0-9][0-9.,]{0,30}\s?(?:k|m|usd|usdt|usdc|eur|gbp|btc|eth|dollars|euros|"
+    # Minute timeframes such as "15m" are not amounts; flagging them would crowd out real ones.
+    r"[$€£¥₿]\s?[0-9]|\b(?!(?:[1-5]|10|15|20|30|45)\s?m\b)[0-9][0-9.,]{0,30}\s?(?:k|m|usd|usdt|usdc|eur|gbp|btc|eth|dollars|euros|"
     r"lots?|contracts?|shares|units|coins)\b|\b(?:risked|risking|sized|deposited|withdrew)\b"
     r"|\b(?:my|our|his|her|their) (?:account|wallet|broker|balance|size|position|fund)\b"
     r"|[\w.+-]{1,64}@[\w-]{1,64}\.|(?<!\w)@\w{2,}|https?://|\bwww\.|!\[|\+[0-9][0-9 ()-]{7,}"
@@ -94,7 +101,10 @@ _UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)\s*$")   # makes the line above it a h
 _TABLE_RULE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 _ADDRESS = re.compile(r"^[\s>]*[a-z][a-z0-9+.-]*:(?://|\S{20})", re.I)   # a URL or wallet URI, not a label
 _FENCE = re.compile(r"^[\s>]*(?:(?:[-*+]|[0-9]+[.)])\s+)?(`{3,}|~{3,})(.*)$")
-_HEADER_LINE = re.compile(r"^([^\s:#>*|+-][^:\n]{0,40}):(?:\s+(.*))?$")
+_HEADER_LINE = re.compile(   # the space may be missing only after a supported key
+    r"^([^\s:#>*|+-][^:\n]{0,40}):(?:\s+|$|(?<=^date:)|(?<=^symbol:)|(?<=^timeframe:))(.*)$", re.I)
+_BOLD_LABEL = re.compile(r"\s*(\*\*|__)([^*_]+)\1\s*")   # "**Account**" alone on a line
+_FRONTMATTER = re.compile(r"\s*(---|\+\+\+)[ \t]*\n(?:.*?\n)??(?:\1|\.\.\.)[ \t]*(?:\n|\Z)", re.S)
 
 
 def _is_sensitive(label: str) -> bool:
@@ -191,7 +201,7 @@ def _fences(lines: List[str]) -> Dict[int, int]:
     return fences
 
 
-def _table_end(lines: List[str], i: int) -> int:
+def _table_end(lines: List[str], i: int, fence_edges: Set[int]) -> int:
     """The line after the table starting at line i, or i when there is none."""
     def row(n):
         return _LINE_PREFIX.sub("", lines[n]) if n < len(lines) else ""
@@ -199,7 +209,7 @@ def _table_end(lines: List[str], i: int) -> int:
     ruled = "|" in row(i) and "|" in row(i + 1) and _TABLE_RULE.match(row(i + 1))
     end = i
     while end < len(lines) and (row(end).startswith("|") or (
-            ruled and row(end).strip() and not _heading(lines, end))):
+            ruled and row(end).strip() and end not in fence_edges and not _heading(lines, end))):
         end += 1
     return end
 
@@ -213,6 +223,8 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
     out: List[str] = []
     fences = _fences(lines)
     in_fence = {n for start, end in fences.items() for n in range(start, end)}
+    closers = {end - 1 for end in fences.values()}
+    fence_edges = closers | set(fences)
 
     def heading_at(n):   # "# text" in a code block is a comment, not a heading
         return None if n in in_fence else _heading(lines, n)
@@ -246,7 +258,7 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
             i += 1
             continue
 
-        end = _table_end(lines, i)
+        end = _table_end(lines, i, fence_edges)
         if end > i:
             # Dropping one row or cell could leave its values behind, so drop the table.
             table = lines[i:end]
@@ -260,6 +272,9 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
             continue
 
         pairs = _labels(line)
+        bold = _BOLD_LABEL.fullmatch(line)
+        if bold and not pairs:
+            pairs = [(bold.group(2), "")]
         dashed = _dash_label(line)
         if not dashed and not any(_is_sensitive(label) for label, _ in pairs):
             out.append(line)
@@ -272,14 +287,17 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
             out.append(kept)
         i += 1
         # The value may sit below its label: indented, or directly under a bare "Label:",
-        # or as a list under a bare "Label:", with or without a blank line between.
+        # or as a list, table or code block under it, with or without a blank line between.
         bare = bool(pairs) and not pairs[-1][1] and not _LIST_ITEM.match(line)
         first = i + 1 if i < len(lines) and not lines[i] else i
         listed = bare and first < len(lines) and _LIST_ITEM.match(lines[first]) is not None
         if bare and first in fences:
             i = fences[first]
             continue
-        while i < len(lines):
+        if bare and _table_end(lines, first, fence_edges) > first:
+            i = _table_end(lines, first, fence_edges)
+            continue
+        while i < len(lines) and i not in closers:   # keep the end of a block the label is in
             following = lines[i]
             if not following:   # blank lines are already single
                 after = lines[i + 1] if i + 1 < len(lines) else ""
@@ -290,7 +308,7 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
                     not bare or heading_at(i)
                     or (_labels(following) and not _ADDRESS.match(following))):
                 break
-            i += 1
+            i = fences.get(i, i + 1)
     return out
 
 
@@ -308,6 +326,8 @@ def _clean_text(text: str, removed: Counter) -> str:
             break
     else:
         return ""
+    text, n = _LEFTOVER_TAG.subn("&lt;", text)
+    removed["html"] += n
 
     def note_or_path(pattern, label, kind):
         nonlocal text
@@ -366,10 +386,15 @@ def build_share_copy(text: str, meta: Dict[str, Any], note_id: str) -> Tuple[str
     text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
 
-    front = re.match(r"\s*(---|\+\+\+)[ \t]*\n(?:.*?\n)??(?:\1|\.\.\.)[ \t]*(?:\n|\Z)", text, re.S)
-    if front:
+    front = _FRONTMATTER.match(text)
+    while front:
         text = text[front.end():]
         removed["frontmatter"] += 1
+        # An exported note that already had frontmatter carries two blocks. Later ones must
+        # look like fields, so text between two horizontal rules is kept.
+        front = _FRONTMATTER.match(text)
+        if front and not re.match(r"\s*\S+[ \t]*\n\s*[\w-]+[ \t]*[:=]", front.group(0)):
+            front = None
 
     if "-" in note_id:   # a hand-named file; a one-word name could be an ordinary word
         text, n = re.subn(rf"(?<!\w){re.escape(note_id)}(?:\.md)?(?!\w)", "[note ID removed]", text, flags=re.I)
@@ -400,7 +425,7 @@ def build_share_copy(text: str, meta: Dict[str, Any], note_id: str) -> Tuple[str
         i += 1
         if match:
             key = match.group(1).strip().lower()
-            header.setdefault(key, (match.group(2) or "").strip())
+            header.setdefault(key, match.group(2).strip())
             if key not in ("date", "symbol", "timeframe"):
                 removed["metadata"] += 1
 

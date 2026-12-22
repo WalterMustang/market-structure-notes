@@ -194,6 +194,11 @@ Realized R: 2.0
         for line in ("Entry: 100", "sweep of the lows at 100, then 4H close", "Realized R: 2.0"):
             self.assertEqual(lines_to_check(line), ([], 0))
         self.assertEqual(lines_to_check("$5\n" * 20)[1], 5)
+        # Timeframes must not fill the list and hide an amount further down.
+        self.assertEqual(lines_to_check("Timeframe: 15M\n" + "1m sweep, 5m close\n" * 20 + "up 500 usd"),
+                         ([(22, "up 500 usd")], 0))
+        for line in ("up 1.5m", "made 12m", "$5m"):
+            self.assertEqual(lines_to_check(line)[0], [(1, line)])
 
     def test_removal_stops_at_the_next_part_of_the_note(self):
         for line in ("Account\n---\n42\n\nLevels\n---\nkeep", "Size: 42\n---\nkeep", "Size: 42\nSetup: keep",
@@ -270,7 +275,9 @@ Realized R: 2.0
                      "## S\n" + "1" * 100_000 + ": 1", "a:" * 50_000, "## S\n" + "a | b\n- | -\n" * 10_000,
                      "Size:\n\n" + "- a: 1\n\n" * 10_000,
                      "1." * 50_000, "## S\nSize: 1, Entry: " + "1," * 50_000,
-                     "## S\n" + "```a\n" * 20_000, "## S\n" + "```\n# x\n```\n" * 10_000):
+                     "## S\n" + "```a\n" * 20_000, "## S\n" + "```\n# x\n```\n" * 10_000,
+                     "<a " * 30_000, "<?" * 50_000, '<a "' * 25_000, "- " * 50_000, "[\\" * 50_000,
+                     "/home/" + ", a" * 30_000, "---\na: 1\n" * 10_000):
             share(text)
             lines_to_check(text)
         self.assertLess(time.monotonic() - started, 10)   # several of these once took minutes
@@ -281,6 +288,45 @@ Realized R: 2.0
             document, removed = share(f"# T\n\n## S\n- shot at {path}\n")
             self.assertIn("- shot at [path removed]\n", document)
             self.assertEqual(removed, {"paths": 1})
+
+    def test_leftover_markup_is_shown_as_text_not_left_live_or_hidden(self):
+        for tag in ('<img alt="a<b" src=x onerror=bad()>', "<div onclick=bad()\n\n<https://example.com>",
+                    "<details open ontoggle=bad() x=<>", '<x:y a="<" onclick=bad()>', "<? SECRET", "<! x"):
+            with self.subTest(tag=tag):
+                document = share(f"# T\n\n## S\n{tag}\n")[0]
+                self.assertNotRegex(document, r"<(?!https:|! )[A-Za-z?!]")
+        for hidden in ("<? SECRET ?>", "<!X SECRET>", "<![CDATA[SECRET]]>"):
+            self.assertNotIn("SECRET", share(f"# T\n\n## S\n{hidden}\n")[0])
+
+    def test_nested_and_escaped_definitions(self):
+        for line in ("- > [//]: # (SECRET)", "- - [r]: javascript:SECRET", "[a\\]b]: javascript:SECRET"):
+            with self.subTest(line=line):
+                self.assertNotIn("SECRET", share(f"# T\n\n## S\n{line}\n")[0])
+
+    def test_a_label_inside_a_code_block_does_not_remove_its_end(self):
+        for inner in ("Account:", "x\nSize:", "Level | Size\n--- | ---\n1 | 42"):
+            with self.subTest(inner=inner):
+                document = share(f"# T\n\n## S\n```\n{inner}\n```\nkeep me\n")[0]
+                self.assertNotIn("42", document)
+                self.assertEqual(document.count("```"), 2)
+                self.assertIn("```\nkeep me\n", document)
+
+    def test_values_under_bold_labels_and_tables_after_a_blank_line(self):
+        for line in ("**Account**\n- Main 42", "__Broker__\n\n- 42", "Account:\n\n| Main | 42 |\n|---|---|\n| b | 42 |"):
+            with self.subTest(line=line):
+                self.assertEqual(share(f"# T\n\n## S\n{line}\n\nkeep\n")[0].replace("\n\n", "\n"), "# T\n## S\nkeep\n")
+        self.assertIn("**Setup**\n- keep", share("# T\n\n## S\n**Setup**\n- keep\n")[0])
+
+    def test_repeated_frontmatter_and_header_without_spaces(self):
+        block = "---\nid: x\ntags:\n  - SECRET\n---\n"
+        self.assertEqual(share(f"{block}\n{block}# T\n\ntext\n"), ("# T\n\ntext\n", {"frontmatter": 2}))
+        self.assertIn("plain words", share(f"{block}\n---\nplain words\n---\n")[0])
+        self.assertEqual(share("# T\n\nSymbol:DEMO\nDesk code: SECRET\n\ntext\n")[0], "# T\n\nSymbol: DEMO\n\ntext\n")
+
+    def test_paths_with_commas_and_apostrophes_in_folder_names(self):
+        for path in (r"C:\Users\Example, Jane\x.png", "/home/O'Example/x.png"):
+            self.assertIn("- at [path removed]\n", share(f"# T\n\n## S\n- at {path}\n")[0])
+        self.assertIn("[path removed], then long", share("# T\n\n## S\n- ~/a.png, then long\n")[0])
 
     def test_empty_crlf_and_untitled_notes(self):
         self.assertEqual(share("")[0], "# Shared note\n")
