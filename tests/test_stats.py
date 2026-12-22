@@ -48,6 +48,22 @@ class StatsTestCase(unittest.TestCase):
         self.assertEqual(perf["avg_win_r"], 2.0)
         self.assertEqual(perf["avg_loss_r"], -1.0)
 
+    def test_breakdown_win_rates_use_the_same_denominator_as_overall(self):
+        # A closed trade with no result counts as closed, not as a non-win.
+        self._seed([
+            _closed("a", "win", 2.0, "2026-01-01", "2026-01-01"),
+            _closed("b", "win", 2.0, "2026-01-02", "2026-01-02"),
+            _closed("c", "breakeven", 0.0, "2026-01-03", "2026-01-03"),
+            _closed("d", None, None, "2026-01-04", "2026-01-04"),
+        ])
+        stats = store.get_stats()
+        perf = stats["performance"]
+        self.assertEqual(perf["win_rate"], 66.7)
+        for breakdown, key in (("by_template", "wyckoff"), ("by_symbol", "BTC")):
+            self.assertEqual(perf[breakdown][key]["closed"], 4)
+            self.assertEqual(perf[breakdown][key]["win_rate"], 66.7)
+        self.assertEqual(stats["review"]["best_templates"][0]["win_rate"], 66.7)
+
     def test_streaks_order_by_closed_at_not_updated_at(self):
         # 'a' was edited long after it closed; ordering by updated_at would flip it.
         self._seed([

@@ -497,9 +497,9 @@ def get_stats(
     # Post-process template and symbol performance
     def _finalize_perf(d: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         for key, p in d.items():
-            closed = p["closed"]
-            w = p["wins"]
-            p["win_rate"] = round((w / closed * 100), 1) if closed > 0 else 0.0
+            # Same denominator as the overall rate: trades with a recorded result.
+            with_result = p["wins"] + p["losses"] + p["breakevens"]
+            p["win_rate"] = round((p["wins"] / with_result * 100), 1) if with_result > 0 else 0.0
             p["avg_rr"] = _mean(p["rrs"])
             p["expectancy"] = _mean(p["realized"])
             p["realized_count"] = len(p["realized"])
