@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README links the live demo near the top.
 
 ### Added
+- `msn stats` takes optional `--tag`, `--from YYYY-MM-DD` and `--to YYYY-MM-DD`
+  filters. They summarize matching closed trades with counts with and without
+  realized R, win rate and expectancy. Tags match exactly and case-sensitively;
+  dates are inclusive UTC days of `closed_at`, and notes without a readable
+  `closed_at` are listed as left out of a date range. Unfiltered output is
+  unchanged. No web viewer or demo change. (#19)
 - `docs/weekly-review-worksheet.md`: a copyable weekly paper-trade review worksheet,
   with a fictional filled example in `docs/weekly-review-example.md`, linked from the
   first paper-trade walkthrough. It separates trading outcomes from execution and

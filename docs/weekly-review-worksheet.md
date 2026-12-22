@@ -25,6 +25,8 @@ for n in json.load(open("export-structured.json"))["notes"]:
 
 `None` means the value is missing. A note with no `closed_at` can't be placed in a week, so list it separately instead of guessing.
 
+To check your counts, `msn stats` takes the same Monday and Sunday, for example `msn stats --from 2026-03-09 --to 2026-03-15`. It reports matching trades, how many have or miss realized R, and names closed notes it couldn't date. It doesn't list the matching notes or judge whether you followed your plan.
+
 Then open each note from your week and read what you wrote:
 
 ```sh

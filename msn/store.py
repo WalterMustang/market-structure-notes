@@ -14,7 +14,7 @@ Design goals:
 
 import json
 import math
-from datetime import datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -322,7 +322,62 @@ def list_notes_meta(
     return results
 
 
-def get_stats() -> Dict[str, Any]:
+def _utc_date(value: Any) -> Optional[date]:
+    """UTC calendar date of a stored timestamp, or None when missing or unreadable.
+
+    The store writes UTC, so a timestamp without an offset is read as UTC.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"   # Python 3.10 cannot parse "Z"
+    try:
+        stamp = datetime.fromisoformat(text)
+        if stamp.tzinfo is not None:
+            stamp = stamp.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+    return stamp.date()
+
+
+def _filter_closed(
+    notes: List[Dict[str, Any]],
+    tag: Optional[str],
+    date_from: Optional[date],
+    date_to: Optional[date],
+):
+    """Closed notes matching the filters, plus the ids that could not be dated.
+
+    A tag matches one stored tag exactly (case-sensitive). Date bounds are
+    inclusive UTC calendar days of ``closed_at``. With a date bound, a closed
+    note without a readable ``closed_at`` is left out and its id reported.
+    """
+    matched: List[Dict[str, Any]] = []
+    undated: List[str] = []
+    for n in notes:
+        if n.get("status") != "closed":
+            continue
+        if tag is not None and tag not in n.get("tags", []):
+            continue
+        if date_from is not None or date_to is not None:
+            closed_on = _utc_date(n.get("closed_at"))
+            if closed_on is None:
+                undated.append(n.get("id", ""))
+                continue
+            if date_from is not None and closed_on < date_from:
+                continue
+            if date_to is not None and closed_on > date_to:
+                continue
+        matched.append(n)
+    return matched, sorted(undated)
+
+
+def get_stats(
+    tag: Optional[str] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+) -> Dict[str, Any]:
     """
     Rich analytics for review (v0.2 direction).
 
@@ -330,11 +385,17 @@ def get_stats() -> Dict[str, Any]:
     - counts by status/symbol/template
     - closed trade performance (overall + broken down by template and by symbol)
     - average R:R on closed trades (where R:R was recorded)
+
+    Passing any filter limits everything to matching closed notes (see
+    ``_filter_closed``) and adds ``undated_closed`` to the result.
     """
     store = load_store()
     _migrate_existing_notes(store)
 
     notes = _live_notes(store)
+    filtered = any(f is not None for f in (tag, date_from, date_to))
+    if filtered:
+        notes, undated_closed = _filter_closed(notes, tag, date_from, date_to)
     total = len(notes)
 
     by_status: Dict[str, int] = {}
@@ -508,7 +569,7 @@ def get_stats() -> Dict[str, Any]:
             })
     best_templates.sort(key=lambda x: -x["expectancy"])
 
-    return {
+    stats = {
         "total_notes": total,
         "by_status": by_status,
         "by_symbol": by_symbol,
@@ -537,6 +598,9 @@ def get_stats() -> Dict[str, Any]:
             "best_templates": best_templates[:5],  # top 5
         },
     }
+    if filtered:
+        stats["undated_closed"] = undated_closed
+    return stats
 
 
 def update_pnl(
