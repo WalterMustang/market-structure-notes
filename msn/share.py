@@ -69,6 +69,23 @@ _SENSITIVE_ALONE = re.compile(   # ordinary market words unless they are the who
     r"contracts|exchange|amount|profit|deposit|deposits|withdrawal|withdrawals|name|secret)"
     r"(?: (?:usd|usdt|usdc|eur|gbp|btc|eth))?"
 )
+_DASH_LABEL = re.compile(r"([^:=]{1,60}?)\s+[-–—]+\s+(\S.*)")   # "Account - 42"
+_DASH_EXTRA = {"my", "id", "name", "number", "no"}
+# Kept from a line that is otherwise removed: known trade fields with a plain value that
+# ends the segment. Anything less clear goes with the rest of the line.
+_TRADE_PAIR = re.compile(
+    r"(?:^|(?<=[,;|])\s*|(?<=[0-9])\s+|(?<=\blong)\s+|(?<=\bshort)\s+)"
+    r"((?:entry|stop|target|exit|planned rr|realized r|rr|tp[0-9]?|sl)\s*[:=]\s*"
+    r"[0-9]+(?:[.,][0-9]+){0,6}(?:\s*(?:-|–|to)\s*[0-9]+(?:[.,][0-9]+){0,6})?r?"
+    r"|direction\s*[:=]\s*(?:long|short))"
+    r"(?=\s*(?:$|[,;|])|\s+[A-Za-z][\w&/]*(?: [\w&/]+){0,2}\s*[:=])", re.I)
+# Not removed, only pointed out: these are often fine, and often not.
+_LOOK_AGAIN = re.compile(
+    r"[$€£¥₿]\s?[0-9]|\b[0-9][0-9.,]{0,30}\s?(?:k|m|usd|usdt|usdc|eur|gbp|btc|eth|dollars|euros|"
+    r"lots?|contracts?|shares|units|coins)\b|\b(?:risked|risking|sized|deposited|withdrew)\b"
+    r"|\b(?:my|our|his|her|their) (?:account|wallet|broker|balance|size|position|fund)\b"
+    r"|[\w.+-]{1,64}@[\w-]{1,64}\.|(?<!\w)@\w{2,}|https?://|\bwww\.|!\[|\+[0-9][0-9 ()-]{7,}"
+    r"|\b(?:0x[0-9a-f]{8,}|[A-Za-z0-9]{24,})\b", re.I)
 _LINE_PREFIX = re.compile(r"^[\s>]*(?:(?:[-*+]|[0-9]+[.)])\s+)?(?:\[[ xX]\]\s+)?")
 _LIST_ITEM = re.compile(r"^[\s>]*(?:[-*+]|[0-9]+[.)])\s")
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s+(.*))?$")
@@ -110,6 +127,33 @@ def _labels(line: str) -> List[Tuple[str, str]]:
             if n and tail.split():
                 pairs.append((tail.split()[-1], value))
     return pairs
+
+
+def _dash_label(line: str) -> bool:
+    """True for "Account - 42". Dashes are common in prose, so this is stricter than a colon."""
+    match = _DASH_LABEL.match(re.sub(r"[*`]", "", _LINE_PREFIX.sub("", line)))
+    if not match or not _is_sensitive(match.group(1)):
+        return False
+    words = re.findall(r"[^\W_]+", match.group(1).lower())
+    if re.search(r"[0-9@]", match.group(2)):
+        return len(words) <= 3
+    return all(w in _SENSITIVE_WORDS or w in _DASH_EXTRA for w in words)
+
+
+def _trade_pairs(line: str) -> Optional[str]:
+    """The known trade fields of a line that is being removed, as a new line."""
+    prefix = _LINE_PREFIX.match(line).group(0)
+    kept = [m.group(1) for m in _TRADE_PAIR.finditer(re.sub(r"[*`]", "", line[len(prefix):]))]
+    return prefix + ", ".join(kept) if kept else None
+
+
+def lines_to_check(document: str, limit: int = 15) -> Tuple[List[Tuple[int, str]], int]:
+    """Lines of the copy that mention money, sizes, links or contacts, and how many more.
+
+    A prompt for the reviewer, not a complete list: names, for one, are not detected.
+    """
+    found = [(n, line.strip()) for n, line in enumerate(document.split("\n"), 1) if _LOOK_AGAIN.search(line)]
+    return found[:limit], max(0, len(found) - limit)
 
 
 def _heading(lines: List[str], i: int) -> Optional[Tuple[int, str, bool]]:
@@ -216,16 +260,20 @@ def _drop_sensitive(lines: List[str], removed: Counter) -> List[str]:
             continue
 
         pairs = _labels(line)
-        if not any(_is_sensitive(label) for label, _ in pairs):
+        dashed = _dash_label(line)
+        if not dashed and not any(_is_sensitive(label) for label, _ in pairs):
             out.append(line)
             i += 1
             continue
 
         removed["sensitive"] += 1
+        kept = _trade_pairs(line)
+        if kept:
+            out.append(kept)
         i += 1
         # The value may sit below its label: indented, or directly under a bare "Label:",
         # or as a list under a bare "Label:", with or without a blank line between.
-        bare = not pairs[-1][1] and not _LIST_ITEM.match(line)
+        bare = bool(pairs) and not pairs[-1][1] and not _LIST_ITEM.match(line)
         first = i + 1 if i < len(lines) and not lines[i] else i
         listed = bare and first < len(lines) and _LIST_ITEM.match(lines[first]) is not None
         if bare and first in fences:

@@ -36,7 +36,7 @@ from msn.store import (
     _ensure_schema,
     _derive_r,
 )
-from msn.share import SHARE_FILENAME, build_share_copy
+from msn.share import SHARE_FILENAME, build_share_copy, lines_to_check
 
 
 def ensure_notes_dir():
@@ -634,6 +634,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
     <html>
     <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>MSN • Market Structure Notes</title>
         <script src="https://cdn.tailwindcss.com"></script>
         <style>
@@ -646,8 +647,8 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         </style>
     </head>
     <body class="bg-zinc-950 text-zinc-200">
-        <div class="max-w-6xl mx-auto px-6 py-8">
-            <div class="flex items-center justify-between mb-8">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
                 <div class="flex items-center gap-3">
                     <div class="w-9 h-9 bg-white rounded-xl flex items-center justify-center">
                         <span class="text-zinc-950 font-bold text-xl">M</span>
@@ -657,7 +658,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         <div class="text-xs text-zinc-500 -mt-1">v1.0.0</div>
                     </div>
                 </div>
-                <div class="flex items-center gap-4 text-sm">
+                <div class="flex flex-wrap items-center gap-1 sm:gap-4 text-sm">
                     <a href="/" class="px-4 py-2 rounded-xl hover:bg-zinc-900 transition-colors">Notes</a>
                     <a href="/templates" class="px-4 py-2 rounded-xl hover:bg-zinc-900 transition-colors">Templates</a>
                     <button onclick="showCreateModal()" 
@@ -779,7 +780,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         perf = store_stats["performance"]
 
         stats_html = f"""
-        <div class="grid grid-cols-4 gap-4 mb-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <div class="bg-zinc-900 rounded-3xl p-6">
                 <div class="text-sm text-zinc-500">Total Notes</div>
                 <div class="text-4xl font-semibold mt-2">{store_stats['total_notes']}</div>
@@ -801,10 +802,10 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         """
 
         search_html = f"""
-        <div class="mb-6 flex gap-3">
+        <div class="mb-6 flex flex-wrap gap-3">
             <form method="get" class="flex-1 flex gap-2">
                 <input type="text" name="q" value="{_esc(q)}" placeholder="Search notes..." 
-                       class="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl px-5 py-3 text-sm focus:outline-none focus:border-zinc-700">
+                       class="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 rounded-2xl px-5 py-3 text-sm focus:outline-none focus:border-zinc-700">
                 {f'<input type="hidden" name="symbol" value="{_esc(symbol)}">' if symbol else ''}
                 <button type="submit" class="px-5 py-3 bg-zinc-800 hover:bg-zinc-700 rounded-2xl text-sm font-medium">Search</button>
             </form>
@@ -848,7 +849,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
 
                 notes_html += f"""
                 <div class="note-card bg-zinc-900 border border-zinc-800 rounded-3xl p-5 mb-3 hover:border-zinc-700">
-                    <div class="flex items-start justify-between mb-2">
+                    <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
                         <a href="/edit/{nid_url}.md" class="font-mono text-sm text-white hover:underline">{nid}</a>
                         <div class="flex items-center gap-2">
                             {status_badge}
@@ -856,7 +857,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-3 text-xs mb-3">
+                    <div class="flex flex-wrap items-center gap-3 text-xs mb-3">
                         <span class="text-zinc-400">{_esc(str(m.get('symbol','')))} {_esc(str(m.get('timeframe','')))}</span>
                         {pnl_html}
                         {tags_html}
@@ -1030,7 +1031,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                     <div class="text-3xl font-semibold tracking-tight">Edit Note</div>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
-                    <a href="/share/{e_file}" title="Uses the last saved version of this note"
+                    <a href="/share/{e_file}" onclick="return confirmShare()" title="Uses the last saved version of this note"
                        class="px-5 py-2 text-sm rounded-2xl bg-zinc-800 hover:bg-zinc-700 transition-colors">Share redacted copy</a>
                     <button onclick="confirmDelete()" 
                             class="px-5 py-2 text-sm rounded-2xl border border-red-900/50 text-red-400 hover:bg-red-950/50 transition-colors">Delete</button>
@@ -1096,6 +1097,13 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                 preview.innerHTML = DOMPurify.sanitize(marked.parse(source));
             }}
             
+            // The share copy is made from the saved note, and leaving drops unsaved text.
+            function confirmShare() {{
+                const editor = document.getElementById('editor');
+                return editor.value === editor.defaultValue ||
+                    confirm('You have unsaved changes. The shared copy uses the last saved version, and continuing discards your changes. Continue?');
+            }}
+
             function confirmDelete() {{
                 document.getElementById('deleteModal').classList.remove('hidden');
                 document.getElementById('deleteModal').classList.add('flex');
@@ -1169,6 +1177,13 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         for kind, label in SHARE_REMOVED.items() if kind in removed)
         found = (f"<p>Left out of this note's text:</p><ul>{items}</ul>" if items
                  else "<p>Nothing in this note's text was recognised as private. Check it yourself.</p>")
+        check, more = lines_to_check(document)
+        if check:
+            rows = "".join(f"<li>Line {n}: <code>{_esc(line[:120])}{'…' if len(line) > 120 else ''}</code></li>"
+                           for n, line in check)
+            found += (f"<p>Still in the copy and worth a second look (money, sizes, links or contacts):</p>"
+                      f"<ul>{rows}{f'<li>and {more} more</li>' if more else ''}</ul>"
+                      "<p>This list is not complete. Names, for example, are not detected.</p>")
         # The newline after <textarea> is dropped by the HTML parser, not part of the copy.
         return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="en">
@@ -1183,6 +1198,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
   h1 {{ font-size: 26px; line-height: 1.25; margin: 0 0 8px; }}
   p {{ margin: 0 0 12px; }}
   ul {{ margin: 0 0 12px; padding-left: 22px; }}
+  code {{ overflow-wrap: anywhere; color: #e4e4e7; }}
   .muted {{ color: #a1a1aa; font-size: 14px; }}
   .warn {{ border: 1px solid #b45309; background: #27180a; border-radius: 12px; padding: 14px 16px; margin: 20px 0; }}
   .warn p:last-child {{ margin: 0; }}

@@ -64,8 +64,8 @@ In the web viewer, open a note and choose **Share redacted copy**. You get an ed
 ![The editable preview with its warning and download button, showing a fictional note](docs/images/share-redacted-copy.png)
 
 - **Kept from the metadata:** date, symbol, timeframe, status, direction, result, prices and R values. Everything else is left out, including tags, timestamps, the note ID and unknown fields.
-- **Removed from the text:** frontmatter, unrecognised header fields, comments, HTML, unsafe link targets, and lines, tables or sections labelled as account, size or money details. Note IDs and local file paths become placeholders.
-- **Not caught:** private details in ordinary sentences, such as "risked 2k with Sam". **Read every line first.** Prices, names, dates, links, screenshots, identifiers and free text may still identify you.
+- **Removed from the text:** frontmatter, unrecognised header fields, comments, HTML, unsafe link targets, and lines, tables or sections labelled as account, size or money details. Known trade fields beside a private label, as in `Entry: 100, Size: 2`, are kept. Note IDs and local file paths become placeholders.
+- **Not caught:** private details in ordinary sentences, such as "risked 2k with Sam". The page lists lines that mention money, sizes, links or contacts so you can check them first, but that list is not complete. **Read every line first.** Prices, names, dates, links, screenshots, identifiers and free text may still identify you.
 
 This is not a backup. The **Backup / export** links and `msn export` still contain your complete, unredacted notes.
 

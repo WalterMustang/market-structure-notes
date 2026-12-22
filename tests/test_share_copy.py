@@ -21,7 +21,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from msn import cli, store  # noqa: E402
-from msn.share import SHARE_FILENAME, build_share_copy  # noqa: E402
+from msn.share import SHARE_FILENAME, build_share_copy, lines_to_check  # noqa: E402
 
 try:
     from fastapi.testclient import TestClient
@@ -163,6 +163,38 @@ Realized R: 2.0
                 self.assertIn("## Next\n- keep two", document)
                 self.assertEqual(removed, {"sensitive": 1})
 
+    def test_dash_labels(self):
+        for line in ("Account - 42", "- **Balance** — $42", "- Position size – 42", "- Broker - Fictional Ltd 42"):
+            with self.subTest(line=line):
+                self.assertEqual(share(f"# T\n\n## S\n{line}\n- keep\n"), ("# T\n\n## S\n- keep\n", {"sensitive": 1}))
+        self.assertNotIn("Fictional", share("# T\n\n## S\nMy broker - Fictional Ltd\n")[0])
+        for line in ("Equity - weak all week", "Leverage flush - longs out", "Range - 90 to 100",
+                     "Closed my position - waiting for 100", "- - -"):
+            with self.subTest(line=line):
+                self.assertIn(line, share(f"# T\n\n## S\n{line}\n")[0])
+
+    def test_trade_fields_survive_beside_a_private_label(self):
+        for line, kept in (("- Entry: 100, Size: 42, Stop: 95", "- Entry: 100, Stop: 95"),
+                           ("Entry: 100 Size: 42 Target: 110-120", "Entry: 100, Target: 110-120"),
+                           ("> Direction: long; Account: 42", "> Direction: long"),
+                           ("Size: 42 | SL: 95.5", "SL: 95.5")):
+            with self.subTest(line=line):
+                self.assertEqual(share(f"# T\n\n## S\n{line}\n"), (f"# T\n\n## S\n{kept}\n", {"sensitive": 1}))
+        # Unclear values and unknown labels go with the line.
+        for line in ("Account: A, Spare: 42", "Size: 1, Stop: 42 lots", "Account stop: 42", "Size: 1, Target: $42",
+                     "Balance: 1, Entry: 42 with Sam", "Size: 42,000", "Account: Entry: 42", "Broker stop: 42, Size: 1"):
+            with self.subTest(line=line):
+                self.assertNotIn("42", share(f"# T\n\n## S\n{line}\n")[0])
+
+    def test_lines_to_check(self):
+        flagged = ("risked 2k with Sam", "up $500", "bought 3 contracts", "ask jo@example.com", "via @someone",
+                   "https://example.com", "![shot](a.png)", "in my account", "0xabcdef0123456789")
+        for line in flagged:
+            self.assertEqual(lines_to_check(f"# T\n\n{line}\n"), ([(3, line)], 0))
+        for line in ("Entry: 100", "sweep of the lows at 100, then 4H close", "Realized R: 2.0"):
+            self.assertEqual(lines_to_check(line), ([], 0))
+        self.assertEqual(lines_to_check("$5\n" * 20)[1], 5)
+
     def test_removal_stops_at_the_next_part_of_the_note(self):
         for line in ("Account\n---\n42\n\nLevels\n---\nkeep", "Size: 42\n---\nkeep", "Size: 42\nSetup: keep",
                      "Account:\n42\n\n- keep", "> ## Account\n> 42\n\nkeep"):
@@ -237,8 +269,10 @@ Realized R: 2.0
                      "T\n\n## x" + " " * 100_000 + "x", "\n" * 100_000 + "x", "- Size: 1\n\n" * 10_000,
                      "## S\n" + "1" * 100_000 + ": 1", "a:" * 50_000, "## S\n" + "a | b\n- | -\n" * 10_000,
                      "Size:\n\n" + "- a: 1\n\n" * 10_000,
+                     "1." * 50_000, "## S\nSize: 1, Entry: " + "1," * 50_000,
                      "## S\n" + "```a\n" * 20_000, "## S\n" + "```\n# x\n```\n" * 10_000):
             share(text)
+            lines_to_check(text)
         self.assertLess(time.monotonic() - started, 10)   # several of these once took minutes
 
     def test_paths_including_windows_names_with_spaces(self):
@@ -369,6 +403,12 @@ class WebTests(_Isolated):
         self.assertIn("frame-ancestors 'none'", policy)
         self.assertEqual(response.headers["referrer-policy"], "strict-origin")
         self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_lines_to_check_are_shown_escaped(self):
+        (self.notes / f"{NOTE_ID}.md").write_text("# T\n\n## S\nup $5 & \"<\n")
+        text = self.preview().text
+        self.assertRegex(text, r"Line \d+: <code>up \$5 &amp; &quot;&lt;</code>")
+        self.assertIn("Names, for example, are not detected", text)
 
     def test_traversal_missing_and_symlinked_notes_are_not_found(self):
         (self.tmp / "secret.md").write_text("OUTSIDE")
