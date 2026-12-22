@@ -29,12 +29,14 @@ from msn.store import (
     start_note_meta,
     delete_note_meta,
     get_note_meta,
+    peek_note_meta,
     load_store,
     save_store,
     _migrate_existing_notes,
     _ensure_schema,
     _derive_r,
 )
+from msn.share import SHARE_FILENAME, build_share_copy, lines_to_check
 
 
 def ensure_notes_dir():
@@ -595,7 +597,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
     try:
         from fastapi import FastAPI, Form
         from fastapi import Request
-        from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+        from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
         from jinja2 import Template
     except ImportError:
         raise RuntimeError(
@@ -632,6 +634,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
     <html>
     <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>MSN • Market Structure Notes</title>
         <script src="https://cdn.tailwindcss.com"></script>
         <style>
@@ -644,8 +647,8 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         </style>
     </head>
     <body class="bg-zinc-950 text-zinc-200">
-        <div class="max-w-6xl mx-auto px-6 py-8">
-            <div class="flex items-center justify-between mb-8">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
                 <div class="flex items-center gap-3">
                     <div class="w-9 h-9 bg-white rounded-xl flex items-center justify-center">
                         <span class="text-zinc-950 font-bold text-xl">M</span>
@@ -655,7 +658,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         <div class="text-xs text-zinc-500 -mt-1">v1.0.0</div>
                     </div>
                 </div>
-                <div class="flex items-center gap-4 text-sm">
+                <div class="flex flex-wrap items-center gap-1 sm:gap-4 text-sm">
                     <a href="/" class="px-4 py-2 rounded-xl hover:bg-zinc-900 transition-colors">Notes</a>
                     <a href="/templates" class="px-4 py-2 rounded-xl hover:bg-zinc-900 transition-colors">Templates</a>
                     <button onclick="showCreateModal()" 
@@ -777,7 +780,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         perf = store_stats["performance"]
 
         stats_html = f"""
-        <div class="grid grid-cols-4 gap-4 mb-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <div class="bg-zinc-900 rounded-3xl p-6">
                 <div class="text-sm text-zinc-500">Total Notes</div>
                 <div class="text-4xl font-semibold mt-2">{store_stats['total_notes']}</div>
@@ -799,10 +802,10 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
         """
 
         search_html = f"""
-        <div class="mb-6 flex gap-3">
+        <div class="mb-6 flex flex-wrap gap-3">
             <form method="get" class="flex-1 flex gap-2">
                 <input type="text" name="q" value="{_esc(q)}" placeholder="Search notes..." 
-                       class="flex-1 bg-zinc-900 border border-zinc-800 rounded-2xl px-5 py-3 text-sm focus:outline-none focus:border-zinc-700">
+                       class="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 rounded-2xl px-5 py-3 text-sm focus:outline-none focus:border-zinc-700">
                 {f'<input type="hidden" name="symbol" value="{_esc(symbol)}">' if symbol else ''}
                 <button type="submit" class="px-5 py-3 bg-zinc-800 hover:bg-zinc-700 rounded-2xl text-sm font-medium">Search</button>
             </form>
@@ -813,8 +816,8 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
 
         # Export bar (v1.0)
         export_html = """
-        <div class="flex items-center gap-3 mb-6 text-sm">
-            <div class="text-zinc-500">Export:</div>
+        <div class="flex flex-wrap items-center gap-3 mb-6 text-sm">
+            <div class="text-zinc-500">Backup / export (full notes, not redacted):</div>
             <a href="/export/json" class="px-4 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-2xl text-xs font-medium">JSON</a>
             <a href="/export/all" class="px-4 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded-2xl text-xs font-medium">All Notes (.zip)</a>
         </div>
@@ -846,7 +849,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
 
                 notes_html += f"""
                 <div class="note-card bg-zinc-900 border border-zinc-800 rounded-3xl p-5 mb-3 hover:border-zinc-700">
-                    <div class="flex items-start justify-between mb-2">
+                    <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
                         <a href="/edit/{nid_url}.md" class="font-mono text-sm text-white hover:underline">{nid}</a>
                         <div class="flex items-center gap-2">
                             {status_badge}
@@ -854,7 +857,7 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-3 text-xs mb-3">
+                    <div class="flex flex-wrap items-center gap-3 text-xs mb-3">
                         <span class="text-zinc-400">{_esc(str(m.get('symbol','')))} {_esc(str(m.get('timeframe','')))}</span>
                         {pnl_html}
                         {tags_html}
@@ -1022,12 +1025,14 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                 </form>
             </div>
 
-            <div class="flex items-center justify-between mb-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
                 <div>
                     <div class="font-mono text-sm text-zinc-500">{_esc(filename)}</div>
                     <div class="text-3xl font-semibold tracking-tight">Edit Note</div>
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <a href="/share/{e_file}" onclick="return confirmShare()" title="Uses the last saved version of this note"
+                       class="px-5 py-2 text-sm rounded-2xl bg-zinc-800 hover:bg-zinc-700 transition-colors">Share redacted copy</a>
                     <button onclick="confirmDelete()" 
                             class="px-5 py-2 text-sm rounded-2xl border border-red-900/50 text-red-400 hover:bg-red-950/50 transition-colors">Delete</button>
                     <a href="/" class="px-5 py-2 text-sm rounded-2xl bg-zinc-800 hover:bg-zinc-700 transition-colors">← Back to Notes</a>
@@ -1092,6 +1097,13 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
                 preview.innerHTML = DOMPurify.sanitize(marked.parse(source));
             }}
             
+            // The share copy is made from the saved note, and leaving drops unsaved text.
+            function confirmShare() {{
+                const editor = document.getElementById('editor');
+                return editor.value === editor.defaultValue ||
+                    confirm('You have unsaved changes. The shared copy uses the last saved version, and continuing discards your changes. Continue?');
+            }}
+
             function confirmDelete() {{
                 document.getElementById('deleteModal').classList.remove('hidden');
                 document.getElementById('deleteModal').classList.add('flex');
@@ -1130,6 +1142,111 @@ def create_app(allowed_hosts=LOOPBACK_HOSTS):
             return HTMLResponse("Note not found", status_code=404)
         path.write_text(content)
         return RedirectResponse("/", status_code=303)
+
+    # === Redacted share copy (#18): local preview, then an explicit download ===
+    # Neither route writes anything. The preview page is standalone on purpose: no
+    # scripts and no CDN, so a note's private text is never on a page that can load
+    # external resources. The CSP enforces that.
+    SHARE_HEADERS = {
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                                   "base-uri 'none'; frame-ancestors 'none'",
+        "Cache-Control": "no-store",
+        # Browsers can record a download's referrer with the file; keep the note ID out
+        # of it. ("no-referrer" would send Origin: null, which security_guard rejects.)
+        "Referrer-Policy": "strict-origin",
+    }
+    SHARE_REMOVED = {
+        "frontmatter": "frontmatter block",
+        "metadata": "unrecognised header field(s)",
+        "comments": "hidden comment(s)",
+        "sensitive": "line(s), table(s) or section(s) labelled as account, size or money details",
+        "html": "HTML tag(s) or block(s)",
+        "links": "link target(s) of an unsafe type",
+        "ids": "note link(s) or ID(s), replaced with a placeholder",
+        "paths": "file path(s), replaced with a placeholder",
+    }
+
+    @app.get("/share/{filename}", response_class=HTMLResponse)
+    def share_preview(filename: str):
+        path = _safe_note_path(filename)
+        if path is None or not path.is_file():
+            return HTMLResponse("Note not found", status_code=404)
+        document, removed = build_share_copy(
+            path.read_text(errors="replace"), peek_note_meta(path.stem), path.stem)
+        items = "".join(f"<li>{removed[kind]} {_esc(label)}</li>"
+                        for kind, label in SHARE_REMOVED.items() if kind in removed)
+        found = (f"<p>Left out of this note's text:</p><ul>{items}</ul>" if items
+                 else "<p>Nothing in this note's text was recognised as private. Check it yourself.</p>")
+        check, more = lines_to_check(document)
+        if check:
+            rows = "".join(f"<li>Line {n}: <code>{_esc(line[:120])}{'…' if len(line) > 120 else ''}</code></li>"
+                           for n, line in check)
+            found += (f"<p>Still in the copy and worth a second look (money, sizes, links or contacts):</p>"
+                      f"<ul>{rows}{f'<li>and {more} more</li>' if more else ''}</ul>"
+                      "<p>This list is not complete. Names, for example, are not detected.</p>")
+        # The newline after <textarea> is dropped by the HTML parser, not part of the copy.
+        return HTMLResponse(f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share redacted copy</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: #09090b; color: #e4e4e7; font: 16px/1.5 system-ui, sans-serif; }}
+  main {{ max-width: 860px; margin: 0 auto; padding: 32px 20px; }}
+  h1 {{ font-size: 26px; line-height: 1.25; margin: 0 0 8px; }}
+  p {{ margin: 0 0 12px; }}
+  ul {{ margin: 0 0 12px; padding-left: 22px; }}
+  code {{ overflow-wrap: anywhere; color: #e4e4e7; }}
+  .muted {{ color: #a1a1aa; font-size: 14px; }}
+  .warn {{ border: 1px solid #b45309; background: #27180a; border-radius: 12px; padding: 14px 16px; margin: 20px 0; }}
+  .warn p:last-child {{ margin: 0; }}
+  label {{ display: block; font-weight: 600; margin: 20px 0 6px; }}
+  textarea {{ width: 100%; height: 55vh; min-height: 300px; padding: 16px; resize: vertical; border-radius: 12px;
+             border: 1px solid #52525b; background: #18181b; color: inherit; font: 16px/1.55 ui-monospace, monospace; }}
+  .actions {{ display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }}
+  .actions > * {{ font: 600 16px/1.25 system-ui, sans-serif; padding: 13px 22px; border-radius: 12px; border: 0;
+                text-decoration: none; cursor: pointer; }}
+  button {{ background: #fff; color: #09090b; }}
+  .cancel {{ background: #3f3f46; color: #fff; }}
+  :focus-visible {{ outline: 3px solid #60a5fa; outline-offset: 2px; }}
+</style>
+</head>
+<body>
+<main>
+<h1>Share redacted copy</h1>
+<p>This is a separate copy made from the last saved version of one note. Edit it here, then download it. Your original note and its data are not changed, and nothing is uploaded or posted.</p>
+<div class="warn">
+<p><strong>Check every line before you share it.</strong> Automatic redaction does not catch everything. Prices, names, dates, links, screenshots, identifiers and free text may still identify you.</p>
+</div>
+<div class="muted">
+{found}
+<p>Tags, timestamps, the note ID and any stored field this page doesn't recognise are never included.</p>
+</div>
+<form method="post" action="/share-download">
+<label for="copy">Your copy (Markdown, downloaded exactly as shown)</label>
+<textarea id="copy" name="content" spellcheck="false" autocomplete="off" autocapitalize="off">
+{_esc(document)}</textarea>
+<div class="actions">
+<button type="submit">Download {SHARE_FILENAME}</button>
+<a class="cancel" href="/edit/{_esc(_q(filename))}">Cancel</a>
+</div>
+</form>
+<p class="muted">Edits here are not saved: leaving this page discards them. This is not a backup. To keep complete, unredacted notes, use Backup / export on the notes page.</p>
+</main>
+</body>
+</html>
+""", headers=SHARE_HEADERS)
+
+    @app.post("/share-download")
+    async def share_download(content: str = Form("")):
+        # Returns the reviewed text and nothing else. No note ID in the URL, because
+        # browsers can store a download's source address with the file. Forms submit
+        # line breaks as CRLF; restore the LF the page showed.
+        body = content.replace("\r\n", "\n").encode("utf-8", errors="replace")
+        return Response(body, media_type="text/markdown", headers={
+            **SHARE_HEADERS, "Content-Disposition": f'attachment; filename="{SHARE_FILENAME}"'})
 
     @app.post("/create")
     async def create_from_web(template: str = Form(...), symbol: str = Form(...), timeframe: str = Form(...)):
