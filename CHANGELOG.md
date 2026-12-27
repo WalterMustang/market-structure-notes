@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged. (#14)
 - `msn stats` no longer crashes when an imported note's `closed_at` is a bare number
   and other closed notes have text timestamps.
+- `msn import` keeps a numeric symbol or timeframe as text, so `0700` keeps its zero.
+  It used to store a number, which crashed `msn stats`, `list` and `search`. Records
+  already stored that way are now read as text without being rewritten.
 - Win rates by template and by symbol, including the best-templates list, now divide
   by trades with a recorded result, like the overall rate. A closed trade with no
   result no longer lowers them.
@@ -34,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README links the live demo near the top.
 
 ### Added
+- Browser journal: an optional `journal.html` page next to the sample demo, starting
+  empty. New notes from the repo's templates, list and search, status and paper-trade
+  fields, Markdown download, and backup, restore and import with a preview. It never
+  replaces a note without asking. Data stays in the browser; its JSON backup is its own
+  format, which `msn` cannot import. See `docs/browser-journal.md`.
 - Web viewer: **Share redacted copy** on a note opens an editable Markdown preview and
   downloads it as `shared-note.md` only on request. Metadata comes from an allowlist;
   comments, frontmatter, HTML, note IDs, local paths and lines labelled as account, size

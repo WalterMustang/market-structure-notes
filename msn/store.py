@@ -49,6 +49,19 @@ def _note_file_exists(note_id: str) -> bool:
     return _note_file_in_dir(NOTES_DIR / f"{note_id}.md")
 
 
+def _with_text_fields(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """A record whose symbol, timeframe and template read as text.
+
+    Older versions of `msn import` stored a symbol such as 700 as a number. The
+    stored record is left as it is; only the copy handed to readers changes.
+    """
+    numbers = {
+        key: str(meta[key]) for key in ("symbol", "timeframe", "template")
+        if isinstance(meta.get(key), (int, float))
+    }
+    return {**meta, **numbers} if numbers else meta
+
+
 def _live_notes(store: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Records whose Markdown note still exists.
 
@@ -56,7 +69,7 @@ def _live_notes(store: Dict[str, Any]) -> List[Dict[str, Any]]:
     deleted note (an "orphan") stays in .msn.json, untouched, so nothing is lost
     or rewritten, but it is never listed or counted.
     """
-    return [meta for note_id, meta in store["notes"].items() if _note_file_exists(note_id)]
+    return [_with_text_fields(meta) for note_id, meta in store["notes"].items() if _note_file_exists(note_id)]
 
 
 def _now() -> str:
