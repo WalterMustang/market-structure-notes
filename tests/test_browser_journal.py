@@ -236,6 +236,13 @@ class TemplateAndRuleParityTests(JournalCase):
         self.assertEqual(result["edited"], hand_written.replace(
             "- Support: 100\n  and 98\n", "- Support: 101\n  ## not a heading\n  - not a bullet\n"))
 
+    def test_editing_a_field_keeps_its_nested_indentation(self):
+        for text in ("- Levels:\n  - 100\n    - 98\n", "- Levels: 100\n  - 98\n    swept\n"):
+            with self.subTest(text=text):
+                value = js("fields", texts=[text])[0]["fields"][0]["value"]
+                result = js("fields", texts=[text], edits=[[0, value + "!"]])[0]
+                self.assertEqual(result["edited"], text[:-1] + "!\n")
+
     def test_typed_text_with_a_colon_does_not_become_a_label(self):
         typed = "## Observation\n- Note: range holds\n"
         bare = js("fields", texts=[typed], template="minimal")[0]["fields"]
@@ -519,6 +526,20 @@ class StoreSafetyTests(JournalCase):
         out = self.run_store(raw, [["remove", a, 1], ["add", a, meta, "recreated"], ["save", a, 1, meta, "stale tab"]])
         self.assertEqual(out["results"][2]["reason"], "changed")
         self.assertEqual(json.loads(out["items"][KEY])["notes"][a]["markdown"], "recreated")
+
+    def test_a_draft_that_cannot_be_written_is_held_while_the_page_is_open(self):
+        draft = {"form": {}, "baseMeta": {}, "markdown": "typed", "baseMarkdown": "", "baseRev": 1}
+        out = self.run_store(None, [["fail", True], ["setDraft", "a", draft], ["getDraft", "a"], ["hasHeldDrafts"],
+                                    ["clearDraft", "a"], ["getDraft", "a"], ["hasHeldDrafts"]])
+        results = out["results"]
+        self.assertEqual((results[1], results[2], results[3]), (False, draft, True))
+        self.assertEqual((results[5], results[6]), (None, False))
+
+    def test_unreadable_drafts_are_copied_before_being_written_over(self):
+        drafts_key = f"{KEY}.drafts"
+        out = js("store", initial={drafts_key: "{cut off"}, steps=[["setDraft", "a", {}]])
+        self.assertEqual(out["items"][f"{drafts_key}.damaged-2026-03-12T00:00:00.000000Z"], "{cut off")
+        self.assertEqual(json.loads(out["items"][drafts_key]), {"a": {}})
 
     def test_blocked_storage_is_reported(self):
         out = self.run_store(None, [["read"], ["add", "a", {}, "x"], ["setDraft", "a", {}]], blocked=True)

@@ -37,7 +37,7 @@ Other things to know:
 
 **Recover:** open the page in the browser you want to use, then **Backup & restore → Files to import**, choose the newest `msn-journal-backup-YYYY-MM-DD.json`, read the preview and apply it.
 
-**Unsaved edits** are kept as a draft, one per note, so switching apps does not lose them. They are not in backups until you press **Save**.
+**Unsaved edits** are kept as a draft, one per note, so switching apps does not lose them. If storage is full or blocked, they last only while the page stays open. They are not in backups until you press **Save**.
 
 ## When a save is refused
 
@@ -98,7 +98,7 @@ This is the journal's own format. **The `msn` CLI cannot import it.** UTF-8 JSON
 }
 ```
 
-Each entry of `notes` has the same shape as in `msn export --format structured`, and `meta` is the record `msn` keeps in `notes/.msn.json`. Unknown metadata keys are kept. A file is refused as a whole if it is not valid JSON, has another `format` or `version`, or is over 5 MB.
+Each entry of `notes` has the same shape as in `msn export --format structured`, and `meta` is the record `msn` keeps in `notes/.msn.json`. Unknown metadata keys are kept. A file is refused as a whole if it is not valid JSON, has another `format` or `version`, or is over 32 MB. A single `.md` file can be up to 5 MB.
 
 ## Moving between the journal and `msn`
 

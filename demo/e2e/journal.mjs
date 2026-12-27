@@ -315,6 +315,12 @@ await check('conflict: preview, keep by default, replace only after confirming',
   await page.locator('#confirm-cancel').click();
   assert.equal(await raw(page), mine, 'cancel writes nothing');
   await page.locator('#apply-import').click();
+  await page.getByRole('button', { name: 'Cancel import' }).click();
+  assert.ok(await page.locator('#confirm').isHidden(), 'a cancelled import leaves no Replace button behind');
+  assert.equal(await raw(page), mine);
+  await page.locator('#import-files').setInputFiles(downloads.backup.path);
+  await item.getByLabel('Use the file\'s version').check();
+  await page.locator('#apply-import').click();
   await page.locator('#confirm-ok').click();
   assert.equal((await stored(page))[A].markdown, original[A].markdown);
 });
@@ -359,6 +365,28 @@ await check('a second tab cannot be silently overwritten', async () => {
   await other.close();
 });
 
+await check('a tab with no edits of its own leaves another tab\'s draft alone', async () => {
+  await phone.setOffline(false);
+  const other = watch(await phone.newPage());
+  await other.goto(origin + BASE + 'journal.html');
+  await phone.setOffline(true);
+  await open(other, A);                                  // opened, nothing typed
+  await page.getByLabel('Bias', { exact: true }).fill('draft in the first tab');
+  await nav(page, 'note');
+  await page.evaluate((id) => {                          // then the stored note changes
+    const store = MSNStore.create(MSNStore.browserStorage());
+    const n = store.read().data.notes[id];
+    store.save(id, n.rev, n.meta, n.markdown);
+  }, A);
+  await other.getByText('Updated from another tab.').waitFor();
+  const drafts = await page.evaluate((k) => localStorage.getItem(k + '.drafts'), KEY);
+  assert.match(drafts || '', /draft in the first tab/);
+  await other.close();
+  await open(page, A);
+  await page.locator('#draft-discard').click();
+  await page.locator('#confirm-ok').click();
+});
+
 const breakWrites = () => page.evaluate(() => {
   window.__setItem = Storage.prototype.setItem;
   Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
@@ -371,6 +399,10 @@ await check('full storage: saved note is untouched and the edit can still be dow
   try {
     await page.locator('#view-note').getByLabel('Notes', { exact: true }).fill('written while storage is full');
     assert.match(await text(page, '#status'), /exist only on this screen/);
+    await nav(page, 'note');                             // leave the note and come back
+    await open(page, A);
+    assert.equal(await page.locator('#view-note').getByLabel('Notes', { exact: true }).inputValue(),
+      'written while storage is full', 'held while the page is open');
     await page.locator('#save').click();
     assert.match(await text(page, '#status'), /Not saved \(QuotaExceededError\).*unchanged/);
     assert.equal(await raw(page), before);
@@ -467,6 +499,31 @@ await check('network: only this site\'s own files, GET only, no cookies', async 
   assert.deepEqual(requests.filter((r) => !/^(data|blob):/.test(r.url) && !r.url.startsWith(origin + BASE)), []);
   assert.deepEqual(requests.filter((r) => r.method !== 'GET'), []);
   assert.deepEqual(await phone.cookies(), []);
+});
+
+await check('a journal whose backup file is over 5 MB still restores', async () => {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const big = watch(await ctx.newPage());
+  await big.goto(origin + BASE + 'journal.html');
+  await ctx.setOffline(true);
+  // 40 notes of non-Latin text: inside browser storage, about 7 MB as a file.
+  await big.evaluate(() => {
+    const additions = Array.from({ length: 40 }, (_, i) => {
+      const id = `2026-01-01-BIG${i}-4H`;
+      return { id, meta: MSNJournal.defaultMeta(id, {}, MSNJournal.nowStamp()), markdown: '\u5e02'.repeat(60000) };
+    });
+    MSNStore.create(MSNStore.browserStorage()).applyImport(additions, []);
+  });
+  await toBackup(big);
+  const file = await grab(big, '#download-backup', 'big-backup.json');
+  assert.ok(fs.statSync(file.path).size > 5 * 1024 * 1024, 'the file must be over the old limit');
+  await big.evaluate(() => localStorage.clear());
+  await big.locator('#import-files').setInputFiles(file.path);
+  await big.locator('#apply-import').click();
+  assert.match(await text(big, '#status'), /40 added, 0 replaced/);
+  assert.equal((await stored(big))['2026-01-01-BIG39-4H'].markdown.length, 60000);
+  fs.rmSync(file.path);
+  await ctx.close();
 });
 
 // ================= from disk, fully offline =================

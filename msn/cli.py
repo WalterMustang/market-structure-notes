@@ -447,6 +447,10 @@ def _coerce_scalar(value: str):
         return v
 
 
+# Never coerced: a symbol such as 700 or 0700 is text, not a number.
+_TEXT_FIELDS = ("id", "symbol", "timeframe", "template", "template_hash")
+
+
 def _parse_frontmatter(text: str) -> dict:
     """Parse the YAML subset that _build_yaml_frontmatter emits. Zero deps.
 
@@ -477,7 +481,8 @@ def _parse_frontmatter(text: str) -> dict:
                 section = "tags"
             elif ":" in stripped:
                 key, _, val = stripped.partition(":")
-                meta[key.strip()] = _coerce_scalar(val)
+                key = key.strip()
+                meta[key] = val.strip() if key in _TEXT_FIELDS else _coerce_scalar(val)
         else:
             if section == "tags" and stripped.startswith("-"):
                 meta.setdefault("tags", []).append(stripped[1:].strip())

@@ -30,7 +30,9 @@
   var BACKUP_FORMAT = 'msn-browser-backup';
   var BACKUP_VERSION = 1;
   var STRUCTURED_VERSION = '0.2';   // msn export --format structured
-  var LIMITS = { fileBytes: 5 * 1024 * 1024, markdown: 200000, notes: 5000 };
+  // A backup must always restore, so .json is allowed far more than browser
+  // storage holds (about 5 million characters, larger again as indented UTF-8).
+  var LIMITS = { fileBytes: 5 * 1024 * 1024, jsonBytes: 32 * 1024 * 1024, markdown: 200000, notes: 20000 };
 
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function isObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
@@ -243,11 +245,17 @@
     return segments;
   }
 
-  // Rewrite one field's lines. Typed text cannot add a heading or bullet line.
+  // Rewrite one field's lines. Typed text cannot add a heading or bullet line:
+  // every line after the first is indented. Its own indentation is kept, so
+  // nested lists stay nested, and a value that starts below the label stays there.
   function setField(segment, value) {
-    var v = core.normalizeValue(value);
+    var lines = String(value).replace(/\r\n?/g, '\n').split('\n');
+    var first = lines.shift().trim();
+    var rest = lines.filter(function (l) { return l.trim() !== ''; })
+      .map(function (l) { return '  ' + l.replace(/\s+$/, ''); });
+    var head = segment.prefix + (first === '' ? segment.sep : (segment.sep || ' ') + first);
     segment.value = value;
-    segment.raw = (v === '' ? segment.prefix + segment.sep : segment.prefix + (segment.sep || ' ') + v).split('\n');
+    segment.raw = [head].concat(rest);
   }
 
   function joinNote(segments) {

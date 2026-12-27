@@ -29,7 +29,6 @@
   var conflict = null;    // {reason, rev} while a save is blocked
   var preview = null;     // import being reviewed
   var flash = '';         // message to show after navigating
-  var draftFailed = false;
 
   // --- small helpers ------------------------------------------------------------
   function el(tag, cls, text) {
@@ -310,19 +309,17 @@
 
   // Keep unsaved edits, so leaving the page does not lose them.
   function keepDraft() {
-    draftFailed = !store.setDraft(ed.id, {
+    return store.setDraft(ed.id, {
       baseRev: ed.baseRev, baseMeta: ed.baseMeta, baseMarkdown: ed.baseMarkdown, form: ed.form, markdown: ed.markdown
     });
   }
 
   function touched() {
     if (isDirty()) {
-      keepDraft();
-      if (draftFailed) say('Storage is full or blocked: these unsaved edits exist only on this screen.', true);
-      else say('');
+      if (keepDraft()) say('');
+      else say('Storage is full or blocked: these unsaved edits exist only on this screen.', true);
     } else {
       store.clearDraft(ed.id);
-      draftFailed = false;
     }
     renderEditorState();
   }
@@ -465,14 +462,18 @@
     $('conflict').scrollIntoView({ block: 'nearest' });
   }
 
-  function saved(record, message) {
+  // Show a stored record in the editor. Leaves drafts alone.
+  function showRecord(record, message) {
     var mode = ed.mode;
-    store.clearDraft(ed.id);
-    draftFailed = false;
     ed = fromRecord(ed.id, record);
     ed.mode = mode;
     renderNote();
     say(message);
+  }
+
+  function saved(record, message) {
+    store.clearDraft(ed.id);
+    showRecord(record, message);
   }
 
   function save() {
@@ -602,6 +603,7 @@
   $('download-backup').addEventListener('click', downloadBackup);
 
   function clearPreview() {
+    closeConfirm();
     preview = null;
     $('import-preview').textContent = '';
     $('import-files').value = '';
@@ -610,6 +612,7 @@
   function buildPreview(parsed, choices) {
     load();
     if (!ws.ok) { clearPreview(); return; }
+    closeConfirm();
     preview = { parsed: parsed, plan: journal.planImport(notes(), parsed.entries), choices: choices || {} };
     renderPreview();
   }
@@ -650,6 +653,7 @@
       radio.type = 'radio'; radio.name = 'choice-' + index; radio.value = option[0];
       radio.checked = (preview.choices['$' + c.id] || 'keep') === option[0];
       radio.addEventListener('change', function () {
+        closeConfirm();
         preview.choices['$' + c.id] = option[0];
         updateApply();
       });
@@ -730,8 +734,9 @@
     say('');
     var refused = [];
     var reading = files.filter(function (f) {
-      if (f.size <= journal.LIMITS.fileBytes) return true;
-      refused.push({ name: f.name, reason: 'file is larger than 5 MB' });
+      var limit = /\.json$/i.test(f.name) ? journal.LIMITS.jsonBytes : journal.LIMITS.fileBytes;
+      if (f.size <= limit) return true;
+      refused.push({ name: f.name, reason: 'file is larger than ' + (limit / 1024 / 1024) + ' MB' });
       return false;
     }).map(function (f) {
       return f.text().then(
@@ -757,10 +762,12 @@
       if (preview) buildPreview(preview.parsed, preview.choices);
     } else if (view === 'note' && ed && ws.ok) {
       var record = own(notes(), ed.id);
-      if (!record) showConflict('deleted');
+      if (!record) { closeConfirm(); showConflict('deleted'); }
       else if (record.rev !== ed.baseRev) {
+        closeConfirm();
         if (isDirty()) showConflict('changed');
-        else saved(record, 'Updated from another tab.');
+        // A draft here belongs to another tab, so it is not cleared.
+        else showRecord(record, 'Updated from another tab.');
       }
     }
   });
@@ -772,7 +779,7 @@
 
   // Drafts normally cover this; warn only when a draft could not be written.
   window.addEventListener('beforeunload', function (e) {
-    if (draftFailed && isDirty()) { e.preventDefault(); e.returnValue = ''; }
+    if (store.hasHeldDrafts()) { e.preventDefault(); e.returnValue = ''; }
   });
 
   route();

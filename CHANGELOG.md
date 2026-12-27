@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged. (#14)
 - `msn stats` no longer crashes when an imported note's `closed_at` is a bare number
   and other closed notes have text timestamps.
+- `msn import` keeps a numeric symbol or timeframe as text, so `0700` keeps its zero.
+  It used to store a number, which crashed `msn stats`, `list` and `search`. Records
+  already stored that way are now read as text without being rewritten.
 - Win rates by template and by symbol, including the best-templates list, now divide
   by trades with a recorded result, like the overall rate. A closed trade with no
   result no longer lowers them.

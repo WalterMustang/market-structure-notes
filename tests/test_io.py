@@ -89,6 +89,30 @@ class IoTestCase(unittest.TestCase):
         pnl = store.update_pnl(note_id, stop=95)["pnl"]
         self.assertEqual((pnl["rr"], pnl["realized_r"]), (7.0, 4.0))
 
+    def test_numeric_symbol_stays_text_through_import(self):
+        note_id = "2026-01-01-0700-4H"
+        meta = store._default_meta(note_id, symbol="0700", timeframe="4H", template="minimal")
+        export_dir = Path(self._tmp.name) / "export"
+        export_dir.mkdir()
+        (export_dir / f"{note_id}.md").write_text(cli._build_yaml_frontmatter(meta) + "\n# body\n")
+
+        cli.import_notes(str(export_dir))
+        (store.NOTES_DIR / f"{note_id}.md").write_text("# body\n")
+
+        self.assertEqual(store.load_store()["notes"][note_id]["symbol"], "0700")
+        self.assertEqual(store.get_stats()["by_symbol"], {"0700": 1})
+
+    def test_symbol_already_stored_as_a_number_is_read_as_text(self):
+        note_id = "2026-01-01-700-4H"
+        store.save_store({"version": 1, "notes": {
+            note_id: store._default_meta(note_id) | {"symbol": 700, "status": "closed"}
+        }})
+        (store.NOTES_DIR / f"{note_id}.md").write_text("# body\n")
+
+        self.assertEqual(store.get_stats()["by_symbol"], {"700": 1})
+        self.assertEqual([m["symbol"] for m in store.list_notes_meta(symbol="700")], ["700"])
+        self.assertEqual(store.load_store()["notes"][note_id]["symbol"], 700)  # not rewritten
+
 
 if __name__ == "__main__":
     unittest.main()

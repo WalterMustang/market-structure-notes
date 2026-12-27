@@ -8,7 +8,8 @@
  * data that cannot be read is never written over.
  *
  * Unsaved edits are kept under a second key, so switching apps on a phone (which
- * can reload the page) does not lose them.
+ * can reload the page) does not lose them. A draft that cannot be written is
+ * held in memory until the page is closed.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) { module.exports = factory(require('./journal-core.js')); }
@@ -48,6 +49,7 @@
   function create(storage, clock) {
     var now = clock || function () { return journal.nowStamp(); };
     var lastRev = 0;
+    var held = {};   // drafts that could not be written, kept while the page is open
 
     function read() {
       var raw;
@@ -166,13 +168,32 @@
         return true;
       } catch (e) { return false; }
     }
+    // Before writing over a drafts value that cannot be read, keep a copy of it.
+    function keepUnreadableDrafts() {
+      try {
+        var raw = storage.getItem(DRAFTS_KEY);
+        if (raw === null || raw === undefined) return true;
+        try { if (isObject(JSON.parse(raw))) return true; } catch (e) { /* copied below */ }
+        storage.setItem(DRAFTS_KEY + '.damaged-' + now(), raw);
+        return true;
+      } catch (e) { return false; }
+    }
     function getDraft(id) {
-      var all = drafts(), d = has(all, id) ? all[id] : null;
+      var all = drafts(), d = has(held, id) ? held[id] : (has(all, id) ? all[id] : null);
       return isObject(d) && isObject(d.form) && isObject(d.baseMeta) &&
         typeof d.markdown === 'string' && typeof d.baseMarkdown === 'string' && Number.isInteger(d.baseRev) ? d : null;
     }
-    function setDraft(id, draft) { var all = drafts(); all[id] = draft; return writeDrafts(all); }
+    function setDraft(id, draft) {
+      var all = drafts();
+      all[id] = draft;
+      var written = keepUnreadableDrafts() && writeDrafts(all);
+      if (written) delete held[id];
+      else held[id] = draft;
+      return written;
+    }
+    function hasHeldDrafts() { return Object.keys(held).length > 0; }
     function clearDraft(id) {
+      delete held[id];
       var all = drafts();
       if (!has(all, id)) return true;
       delete all[id];
@@ -181,7 +202,8 @@
 
     return {
       read: read, add: add, save: save, remove: remove, applyImport: applyImport,
-      markBackup: markBackup, setAside: setAside, getDraft: getDraft, setDraft: setDraft, clearDraft: clearDraft
+      markBackup: markBackup, setAside: setAside, getDraft: getDraft, setDraft: setDraft, clearDraft: clearDraft,
+      hasHeldDrafts: hasHeldDrafts
     };
   }
 
