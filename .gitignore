@@ -1,5 +1,6 @@
 # Generated exports (users should not commit their personal note exports)
 export*.json
+msn-journal-backup*.json
 
 # Python
 __pycache__/

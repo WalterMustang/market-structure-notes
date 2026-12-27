@@ -47,7 +47,7 @@ jobs:
       run: python demo/build.py
 
     - name: Check the demo against the real tool
-      run: python -m unittest tests.test_demo -v
+      run: python -m unittest tests.test_demo tests.test_browser_journal -v
 
     - name: Upload demo/site only
       uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

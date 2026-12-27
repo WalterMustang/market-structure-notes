@@ -148,7 +148,12 @@ class DemoStaticCase(unittest.TestCase):
         return sorted(p.name for p in SITE.iterdir() if p.is_file() and p.name != "templates.js")
 
     def test_only_demo_assets_are_in_the_published_folder(self):
-        self.assertEqual(self.site_files(), ["app.js", "core.js", "index.html", "sample.js", "style.css"])
+        self.assertEqual(self.site_files(), [
+            "app.js", "core.js", "index.html",
+            # the personal journal page (checked in test_browser_journal.py)
+            "journal-core.js", "journal-store.js", "journal.css", "journal.html", "journal.js",
+            "sample.js", "style.css",
+        ])
         self.assertFalse([p for p in SITE.rglob("*") if p.is_dir()])
 
     def test_generated_templates_file_matches_repo_templates(self):
@@ -158,6 +163,7 @@ class DemoStaticCase(unittest.TestCase):
         self.assertIn("demo/site/templates.js", (ROOT / ".gitignore").read_text())
 
     def test_no_network_or_storage_apis(self):
+        """The sample page saves nothing; only the separate journal page does."""
         banned = r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB|document\.cookie|importScripts|navigator\.serviceWorker)\b"
         for name in ("app.js", "core.js", "sample.js"):
             code = (SITE / name).read_text()

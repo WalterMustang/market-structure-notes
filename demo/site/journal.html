@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>My journal · Market Structure Notes</title>
+  <meta name="description" content="A personal paper-trade journal that stays in your browser. No account and no uploads.">
+  <meta name="referrer" content="no-referrer">
+  <!-- No network from this page: scripts and styles only from this folder. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232b6cb0'/%3E%3Cpath d='M7 22l6-8 5 5 7-10' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./journal.css">
+</head>
+<body class="journal" data-view="list">
+  <header class="top">
+    <p class="badge">Saved only in this browser · back it up</p>
+    <h1>My journal</h1>
+    <p class="lede">Your own paper-trade notes. No account, nothing uploaded, no signals.</p>
+    <nav class="links" aria-label="Journal">
+      <button type="button" class="pill" data-go="">Notes</button>
+      <button type="button" class="pill" data-go="backup">Backup &amp; restore</button>
+      <a class="pill" href="./index.html">Try a sample journal</a>
+    </nav>
+  </header>
+
+  <noscript><p class="notice">The journal needs JavaScript. The full tool does not: <code>msn new</code> writes the same Markdown from your terminal.</p></noscript>
+
+  <main>
+    <div class="banner" id="banner" role="alert" hidden>
+      <p id="banner-text"></p>
+      <div class="row wrap" id="banner-actions" hidden>
+        <button type="button" class="btn" id="raw-download">Download the raw data</button>
+        <button type="button" class="btn" id="set-aside">Set it aside and start empty</button>
+      </div>
+    </div>
+
+    <section id="view-list" aria-labelledby="list-h">
+      <h2 id="list-h" class="sr" tabindex="-1">Notes</h2>
+      <p class="reminder" id="reminder" hidden></p>
+      <div class="field">
+        <label class="sr" for="search">Search notes</label>
+        <input id="search" type="search" placeholder="Search symbol, tag or text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="chips" role="group" aria-label="Filter by status" id="status-filter">
+        <button type="button" class="chip" data-status="" aria-pressed="true">All</button>
+        <button type="button" class="chip" data-status="idea" aria-pressed="false">Idea</button>
+        <button type="button" class="chip" data-status="paper" aria-pressed="false">Paper</button>
+        <button type="button" class="chip" data-status="closed" aria-pressed="false">Closed</button>
+      </div>
+      <p class="count" id="count" role="status"></p>
+      <ul class="cards" id="cards"></ul>
+      <div class="empty" id="empty" hidden>
+        <h3>No notes yet</h3>
+        <p>This journal starts empty. Create your first note, or restore a backup under <strong>Backup &amp; restore</strong>.</p>
+        <p>Want to look around first? <a href="./index.html">Try a sample journal</a>: its numbers are invented, it is kept apart from this journal and it saves nothing.</p>
+      </div>
+    </section>
+
+    <section id="view-new" aria-labelledby="new-h" hidden>
+      <h2 id="new-h" tabindex="-1">New note</h2>
+      <div class="card">
+        <div class="field"><label for="new-template">Template</label><select id="new-template"></select></div>
+        <div class="grid2">
+          <div class="field"><label for="new-symbol">Symbol</label><input id="new-symbol" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" placeholder="BTC" aria-describedby="new-err-symbol"></div>
+          <div class="field"><label for="new-timeframe">Timeframe</label><input id="new-timeframe" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" placeholder="4H" aria-describedby="new-err-timeframe"></div>
+        </div>
+        <p class="err" id="new-err-symbol" hidden></p>
+        <p class="err" id="new-err-timeframe" hidden></p>
+        <div class="field"><label for="new-date">Date</label><input id="new-date" type="date" aria-describedby="new-err-date"></div>
+        <p class="err" id="new-err-date" hidden></p>
+        <p class="hint">The date, symbol and timeframe make the note ID, the same as <code>msn new</code>. They cannot be changed later.</p>
+        <div class="notice" id="new-exists" hidden>
+          <p id="new-exists-text"></p>
+          <button type="button" class="btn" id="new-open">Open the existing note</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-note" aria-labelledby="note-h" hidden>
+      <h2 id="note-h" class="mono" tabindex="-1"></h2>
+      <div class="notice" id="conflict" role="alert" hidden>
+        <p id="conflict-text"></p>
+        <div class="row wrap">
+          <button type="button" class="btn" id="conflict-load">Load the saved version</button>
+          <button type="button" class="btn" id="conflict-mine">Download mine</button>
+          <button type="button" class="btn danger" id="conflict-overwrite">Replace it with mine</button>
+        </div>
+      </div>
+      <div class="notice" id="draft-banner" hidden>
+        <p>Showing changes you have not saved yet.</p>
+        <button type="button" class="btn" id="draft-discard">Discard changes</button>
+      </div>
+
+      <div id="editor">
+        <div class="viewtabs" role="tablist" aria-label="Note text or trade record">
+          <button type="button" role="tab" id="tab-note" aria-controls="pane-note" data-tab="note" aria-selected="true">Note</button>
+          <button type="button" role="tab" id="tab-trade" aria-controls="pane-trade" data-tab="trade" aria-selected="false">Trade · <span id="tab-status">Idea</span></button>
+        </div>
+        <div class="panes">
+        <div class="pane is-active" id="pane-note" role="tabpanel" aria-labelledby="tab-note">
+          <div class="previewhead">
+            <h3>Note</h3>
+            <div class="seg" role="group" aria-label="Note editor">
+              <button type="button" data-mode="fields" aria-pressed="true">Fields</button>
+              <button type="button" data-mode="markdown" aria-pressed="false">Markdown</button>
+            </div>
+          </div>
+          <div id="note-fields"></div>
+          <div class="field" id="note-raw" hidden>
+            <label class="sr" for="note-markdown">Note text (Markdown)</label>
+            <textarea id="note-markdown" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+          </div>
+        </div>
+
+        <div class="pane" id="pane-trade" role="tabpanel" aria-labelledby="tab-trade">
+          <h3>Paper trade</h3>
+          <div class="field">
+            <span class="label" id="status-label">Status</span>
+            <div class="seg wide" role="group" aria-labelledby="status-label" id="f-status">
+              <button type="button" data-value="idea" aria-pressed="false">Idea</button>
+              <button type="button" data-value="paper" aria-pressed="false">Paper</button>
+              <button type="button" data-value="closed" aria-pressed="false">Closed</button>
+            </div>
+          </div>
+          <div class="grid2">
+            <div class="field"><label for="f-direction">Direction</label>
+              <select id="f-direction" data-key="direction"><option value="">Not set</option><option value="long">Long</option><option value="short">Short</option></select></div>
+            <div class="field"><label for="f-result">Result</label>
+              <select id="f-result" data-key="result"><option value="">Not set</option><option value="win">Win</option><option value="loss">Loss</option><option value="breakeven">Breakeven</option></select></div>
+            <div class="field"><label for="f-entry">Entry</label><input id="f-entry" data-key="entry" inputmode="decimal" autocomplete="off" aria-describedby="err-entry"></div>
+            <div class="field"><label for="f-stop">Stop</label><input id="f-stop" data-key="stop" inputmode="decimal" autocomplete="off" aria-describedby="err-stop"></div>
+            <div class="field"><label for="f-target">Target</label><input id="f-target" data-key="target" inputmode="decimal" autocomplete="off" aria-describedby="err-target"></div>
+            <div class="field"><label for="f-exit">Exit</label><input id="f-exit" data-key="exit" inputmode="decimal" autocomplete="off" aria-describedby="err-exit"></div>
+          </div>
+          <p class="err" id="err-entry" hidden></p>
+          <p class="err" id="err-stop" hidden></p>
+          <p class="err" id="err-target" hidden></p>
+          <p class="err" id="err-exit" hidden></p>
+          <p class="readout" id="readout"></p>
+          <details id="overrides">
+            <summary>Type your own R values</summary>
+            <p class="hint">Leave these empty to calculate R from the prices.</p>
+            <div class="grid2">
+              <div class="field"><label for="f-rr">Planned R:R</label><input id="f-rr" data-key="rr" autocomplete="off" aria-describedby="err-rr"></div>
+              <div class="field"><label for="f-realized_r">Realized R</label><input id="f-realized_r" data-key="realized_r" autocomplete="off" aria-describedby="err-realized_r"></div>
+            </div>
+            <p class="err" id="err-rr" hidden></p>
+            <p class="err" id="err-realized_r" hidden></p>
+          </details>
+          <div class="field"><label for="f-tags">Tags (comma separated)</label><input id="f-tags" data-key="tags" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        </div>
+        </div>
+
+        <div class="row wrap more">
+          <button type="button" class="btn" id="download-meta">Download for msn import</button>
+          <button type="button" class="btn danger-text" id="delete">Delete note</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-backup" aria-labelledby="backup-h" hidden>
+      <h2 id="backup-h" tabindex="-1">Backup &amp; restore</h2>
+
+      <div class="card">
+        <h3>Back up</h3>
+        <p id="backup-status"></p>
+        <p>One <code>.json</code> file with every note and its trade fields. It is not encrypted. On iPhone, tap <strong>Download</strong> in the prompt; the file goes to <strong>Files › Downloads</strong>. Keep a copy somewhere safe, such as iCloud Drive.</p>
+      </div>
+
+      <div class="card">
+        <h3>Restore or import</h3>
+        <p>Choose a journal backup (<code>.json</code>), an <code>msn export --format structured</code> file, or <code>.md</code> notes. They are read in this browser and not uploaded. You see a preview before anything changes.</p>
+        <div class="field"><label for="import-files">Files to import</label><input id="import-files" type="file" multiple></div>
+        <div id="import-preview"></div>
+      </div>
+
+      <div class="card">
+        <h3>If your notes are missing</h3>
+        <ol>
+          <li>Open this page in the same browser you used before. Each browser and device keeps its own journal, and nothing syncs.</li>
+          <li>Still empty? Choose your newest <code>msn-journal-backup-….json</code> file under <strong>Restore or import</strong> and apply the preview.</li>
+        </ol>
+        <p>A browser can erase saved data: clearing browsing data or website data, using a private window, or running low on space. Safari may also delete a site's data after about a week of Safari use without a visit to it. A Home Screen copy of this page keeps a journal separate from Safari's. Without a backup file, erased notes cannot be recovered.</p>
+        <p class="hint">On GitHub Pages, this storage is shared by every page of the same <code>github.io</code> account.</p>
+      </div>
+
+      <div class="card">
+        <h3>Using the <code>msn</code> command-line tool too?</h3>
+        <p><strong>From <code>msn</code> to this journal:</strong> run <code>msn export --format structured</code> and import <code>export-structured.json</code>, or run <code>msn export --format markdown</code> and import the files in <code>export/markdown/</code>.</p>
+        <p><strong>From this journal to <code>msn</code></strong>, one note at a time: open the note, then</p>
+        <ol>
+          <li>use <strong>Download for msn import</strong> and run <code>msn import --from</code> on a folder holding that <code>.msn.md</code> file;</li>
+          <li>then use <strong>Download .md</strong> and put that file in <code>notes/</code>.</li>
+        </ol>
+        <p>Keep that order, with no other <code>msn</code> command in between. The <code>.json</code> backup is this journal's own format: <code>msn</code> cannot import it.</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="dock">
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="confirm" id="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
+      <p id="confirm-text"></p>
+      <div class="row wrap">
+        <button type="button" class="btn" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn" id="confirm-extra"></button>
+        <button type="button" class="btn danger" id="confirm-ok"></button>
+      </div>
+    </div>
+    <div class="row actions" data-for="list">
+      <button type="button" class="btn primary" id="new-note">New note</button>
+    </div>
+    <div class="row actions" data-for="new" hidden>
+      <button type="button" class="btn" data-go="">Cancel</button>
+      <button type="button" class="btn primary" id="create">Create note</button>
+    </div>
+    <div class="row actions" data-for="note" hidden>
+      <button type="button" class="btn" data-go="">Back</button>
+      <button type="button" class="btn" id="download-md">Download .md</button>
+      <button type="button" class="btn primary" id="save">Save</button>
+    </div>
+    <div class="row actions" data-for="backup" hidden>
+      <button type="button" class="btn" data-go="">Back</button>
+      <button type="button" class="btn primary" id="download-backup">Download backup</button>
+    </div>
+  </div>
+
+  <script src="./templates.js"></script>
+  <script src="./core.js"></script>
+  <script src="./journal-core.js"></script>
+  <script src="./journal-store.js"></script>
+  <script src="./journal.js"></script>
+</body>
+</html>
