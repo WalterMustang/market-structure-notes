@@ -84,3 +84,6 @@ details[open] > summary::before { content: "▾"; }
   body.journal[data-view="note"] .top, body.journal[data-view="note"] main,
   body.journal[data-view="note"] .dock > * { max-width: 1100px; }
 }
+
+#score-output { margin-top: 12px; overflow-wrap: anywhere; }
+#score .field { min-width: 0; }

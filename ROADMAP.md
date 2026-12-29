@@ -80,8 +80,8 @@ lane fixes both before adding more surface.
 An optional page of the static demo for keeping paper-trade notes without installing
 anything: new notes from the templates, list and search, status and trade fields,
 Markdown download, and checked backup, restore and import. Data stays in the browser.
-It is not a port of the CLI: there are no stats or review and no sync, and `msn` cannot
-import its JSON backup. See `docs/browser-journal.md`.
+A Setup Scorecard filters closed notes and summarizes recorded results and realized R.
+There is no sync, and `msn` cannot import its JSON backup. See `docs/browser-journal.md`.
 
 ---
 

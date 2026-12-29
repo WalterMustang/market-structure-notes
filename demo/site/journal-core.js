@@ -548,6 +548,54 @@
     }, null, 2) + '\n';
   }
 
+  // Compare the recorded close in UTC, including offset-free CLI timestamps.
+  function closeDay(value) {
+    var parts = /^(\d{4}-\d\d-\d\d)(?:[T ]([01]\d|2[0-3]):(\d\d)(?::(\d\d)(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/i.exec((value || '').trim());
+    if (!parts) return null;
+    var day = new Date(parts[1]);
+    // Date.parse silently rolls dates such as February 30 into March.
+    if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== parts[1]) return null;
+    var stamp = parts[2] ? new Date(parts[0].replace(' ', 'T') + (parts[5] ? '' : 'Z')) : day;
+    if (!(stamp.getUTCFullYear() >= 1 && stamp.getUTCFullYear() <= 9999)) return null;
+    return stamp.toISOString().slice(0, 10);
+  }
+
+  function scorecard(notes, filters) {
+    var score = { ids: [], undated: [], invalid: [], results: 0, wins: 0, countR: 0, derived: 0, total: null };
+    Object.keys(notes).sort().reverse().forEach(function (id) {
+      var m = notes[id].meta, p = m.pnl;
+      if (m.status !== 'closed' || (filters.tag && !m.tags.includes(filters.tag))) return;
+      if (['symbol', 'timeframe', 'template'].some(function (k) {
+        return filters[k] && filters[k] !== m[k];
+      })) return;
+      if (filters.from || filters.to) {
+        var day = closeDay(m.closed_at);
+        if (!day) { score.undated.push(id); return; }
+        if ((filters.from && day < filters.from) || (filters.to && day > filters.to)) return;
+      }
+      score.ids.push(id);
+      if (RESULTS.includes(p.result)) score.results++;
+      if (p.result === 'win') score.wins++;
+
+      // Never fill a missing return or mutate an imported record. Check only
+      // values labelled derived against the same calculation as the editor.
+      var r = p.realized_r;
+      if (r == null) {
+        if (Number.isFinite(p.entry) && p.entry === p.stop) score.invalid.push(id);
+        return;
+      }
+      var derived = p.realized_r_source === 'derived';
+      if (!Number.isFinite(r) || (derived && deriveR(Object.assign({}, p)).realized_r !== r)) {
+        score.invalid.push(id);
+        return;
+      }
+      if (derived) score.derived++;
+      score.countR++;
+      score.total = score.total === null ? r : score.total + r;
+    });
+    return score;
+  }
+
   // Ids of notes matching a search and status, newest edit first.
   function searchNotes(notes, query, status) {
     var q = String(query || '').trim().toLowerCase();
@@ -571,6 +619,6 @@
     applyForm: applyForm, newNote: newNote, splitNote: splitNote, setField: setField, joinNote: joinNote,
     buildFrontmatterFile: buildFrontmatterFile, parseFrontmatterFile: parseFrontmatterFile,
     normalizeNote: normalizeNote, readImport: readImport, planImport: planImport, lineDiff: lineDiff,
-    buildBackup: buildBackup, searchNotes: searchNotes
+    buildBackup: buildBackup, searchNotes: searchNotes, scorecard: scorecard
   };
 });

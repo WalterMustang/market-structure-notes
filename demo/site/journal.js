@@ -207,12 +207,71 @@
     return li;
   }
 
+  var savedScore = storeLib.scoreFilters();
+  var scoreKeys = ['tag', 'template', 'symbol', 'timeframe', 'from', 'to'];
+  $('score').open = !!savedScore;
+  $('score').addEventListener('toggle', renderList);
+  $('score').addEventListener('change', renderList);
+  $('score-clear').addEventListener('click', function () {
+    scoreKeys.forEach(function (key) { $('score-' + key).value = ''; });
+    renderList();
+  });
+
+  function renderScore() {
+    var filters = {};
+    scoreKeys.forEach(function (key) {
+      var field = $('score-' + key);
+      var value = savedScore && typeof savedScore[key] === 'string' ? savedScore[key] : field.value;
+      if (field.tagName === 'SELECT') {
+        var choices = new Set();
+        Object.values(notes()).forEach(function (note) {
+          var m = note.meta;
+          if (key === 'tag') m.tags.forEach(function (tag) { if (tag) choices.add(tag); });
+          else if (m[key]) choices.add(m[key]);
+        });
+        // Keep an active filter even if the last match was edited or deleted.
+        if (value) choices.add(value);
+        field.replaceChildren(new Option('All', ''));
+        Array.from(choices).sort().forEach(function (v) { field.add(new Option(v, v)); });
+      }
+      field.value = value;
+      filters[key] = field.value;
+    });
+    savedScore = null;
+    storeLib.scoreFilters(filters);
+    var out = $('score-output');
+    out.textContent = '';
+    function line(text, cls) { out.appendChild(el('p', cls, text)); }
+    if (filters.to && filters.from > filters.to) {
+      line('From must be on or before Through.', 'err');
+      return [];
+    }
+    var s = journal.scorecard(notes(), filters);
+    var n = s.ids.length;
+    var rate = s.results ? (100 * s.wins / s.results).toFixed(1) + '%' : 'Unknown';
+    function display(r) { return Number.isFinite(r) ? fmtR(r.toFixed(2)) : 'Unknown'; }
+    line(n ? n + ' closed · ' + s.results + ' with result · ' + s.countR + ' with valid R' : 'No matching closed trades.');
+    line('Win rate ' + rate + ' (' + s.wins + '/' + s.results + ')', 'readout');
+    line('Average ' + display(s.countR ? s.total / s.countR : null) + ' · Total ' + display(s.total) + ' (n=' + s.countR + ')', 'readout');
+    var missing = n - s.countR - s.invalid.length;
+    if (missing || n > s.results) line((n - s.results) + ' without result · ' + missing + ' missing R', 'hint');
+    if (n && Math.min(s.results, s.countR) < 10) line('Small sample · fewer than 10 results or returns.', 'hint');
+    line(s.derived + ' price-based (before fees) · ' + (s.countR - s.derived) +
+      ' manual or unspecified (fees unknown). Compare only like R definitions.', 'hint');
+    if (s.invalid.length) line('Zero risk or inconsistent derived R, excluded from returns: ' + s.invalid.join(', '), 'err');
+    if (s.undated.length) line('Missing or invalid close date, excluded: ' + s.undated.join(', '), 'err');
+    return s.ids;
+  }
+
   function renderList() {
     var total = Object.keys(notes()).length;
-    var ids = journal.searchNotes(notes(), $('search').value, filter);
-    $('empty').hidden = !ws.ok || total > 0;
-    $('search').parentNode.hidden = $('status-filter').hidden = total === 0;
-    $('count').textContent = total === 0 ? ''
+    $('score').hidden = !ws.ok;
+    var scoring = ws.ok && $('score').open;
+    var ids = scoring ? renderScore() : journal.searchNotes(notes(), $('search').value, filter);
+    $('empty').hidden = scoring || !ws.ok || total > 0;
+    $('search').parentNode.hidden = $('status-filter').hidden = scoring || total === 0;
+    if (!scoring && ws.ok) storeLib.scoreFilters(null);
+    $('count').textContent = scoring ? 'Matching closed notes (' + ids.length + ')' : total === 0 ? ''
       : (ids.length === total ? plural(total, 'note') : ids.length + ' of ' + plural(total, 'note'));
     var list = $('cards');
     list.textContent = '';
