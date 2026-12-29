@@ -228,6 +228,32 @@ await check('notes survive a reload', async () => {
 });
 
 const downloads = {};
+await check('scorecard: closed trades, drill-down and reload at 390px', async () => {
+  const before = await raw(page);
+  const summary = page.locator('#score summary');
+  await summary.click();
+  await page.locator('#score-tag').selectOption('practice');
+  assert.match(await text(page, '#score-output'), /Win rate 50.0% \(1\/2\)Average \+0.50R · Total \+1.00R/);
+  await phoneFriendly(page, 'scorecard');
+  await page.locator('#score').evaluate(e => e.scrollIntoView());
+  await shot(page, '390-scorecard.png');
+  await page.locator('#score-symbol').selectOption('DEMOA');
+  await page.locator('#score-from').fill('9999-01-01');
+  assert.match(await text(page, '#score-output'), /No matching closed trades.*Average Unknown/);
+  await page.locator('#score-from').fill('');
+  await phone.setOffline(false);
+  await page.reload();
+  await phone.setOffline(true);
+  assert.equal(await page.locator('#cards li').count(), 1);
+  assert.match(await text(page, '#score-output'), /Average \+2.00R/);
+  await open(page, A);
+  await nav(page, 'note');
+  await page.locator('#score-clear').click();
+  assert.equal(await page.locator('#cards li').count(), 2);
+  await summary.click();
+  assert.equal(await raw(page), before);
+});
+
 await check('individual Markdown downloads and the full backup', async () => {
   for (const id of [A, B]) {
     await open(page, id);
@@ -295,6 +321,12 @@ await check('conflict: preview, keep by default, replace only after confirming',
   await open(page, A);
   await page.getByLabel('Levels', { exact: true }).fill('95, 110 (changed after the backup)');
   await page.locator('#save').click();
+  await page.getByRole('tab', { name: /Trade/ }).click();
+  await page.locator('#f-exit').fill('105');
+  await page.locator('#save').click();
+  await nav(page, 'note');
+  await page.locator('#score summary').click();
+  await page.locator('#score-output').getByText(/Average 0.00R/).waitFor();
   const mine = await raw(page);
   await toBackup(page);
   await page.locator('#import-files').setInputFiles(downloads.backup.path);
@@ -323,6 +355,10 @@ await check('conflict: preview, keep by default, replace only after confirming',
   await page.locator('#apply-import').click();
   await page.locator('#confirm-ok').click();
   assert.equal((await stored(page))[A].markdown, original[A].markdown);
+  await nav(page, 'backup');
+  assert.match(await text(page, '#score-output'), /Average \+0.50R/);
+  await page.locator('#score summary').click();
+  await toBackup(page);
 });
 
 await check('unsaved edits survive leaving and reloading, and can be discarded', async () => {
@@ -458,6 +494,8 @@ await check('typed markup stays text; a bad number is explained and not saved', 
 });
 
 await check('delete asks first', async () => {
+  await page.locator('#score summary').click();
+  await page.locator('#score-symbol').selectOption('DEMOB');
   await open(page, B);
   await page.locator('#delete').click();
   await page.locator('#confirm-cancel').click();
@@ -466,6 +504,8 @@ await check('delete asks first', async () => {
   await page.locator('#confirm-ok').click();
   await page.locator('#view-list').waitFor({ state: 'visible' });
   assert.deepEqual(Object.keys(await stored(page)), [A]);
+  assert.match(await text(page, '#score-output'), /No matching closed trades/);
+  await page.locator('#score summary').click();
 });
 
 await check('unreadable saved data is never written over', async () => {

@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README links the live demo near the top.
 
 ### Added
+- Optional browser journal Setup Scorecard with closed-trade filters, win rate, realized R and matching notes.
 - Browser journal: an optional `journal.html` page next to the sample demo, starting
   empty. New notes from the repo's templates, list and search, status and paper-trade
   fields, Markdown download, and backup, restore and import with a preview. It never

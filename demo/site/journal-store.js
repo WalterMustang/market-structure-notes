@@ -212,5 +212,15 @@
     try { return window.localStorage; } catch (e) { return null; }
   }
 
-  return { create: create, browserStorage: browserStorage, KEY: KEY, DRAFTS_KEY: DRAFTS_KEY };
+  // Optional per-tab view preferences, separate from notes and backups.
+  function scoreFilters(filters) {
+    var key = KEY + '.score';
+    try {
+      if (filters === undefined) return JSON.parse(window.sessionStorage.getItem(key));
+      if (filters) window.sessionStorage.setItem(key, JSON.stringify(filters));
+      else window.sessionStorage.removeItem(key);
+    } catch (e) { return null; }
+  }
+
+  return { scoreFilters: scoreFilters, create: create, browserStorage: browserStorage, KEY: KEY, DRAFTS_KEY: DRAFTS_KEY };
 });

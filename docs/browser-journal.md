@@ -13,7 +13,18 @@ It is the `journal.html` page of the [live demo](https://waltermustang.github.io
 - Delete a note, after a confirmation.
 - Back up everything, and restore or import with a preview.
 
-It is not the whole CLI: there are no statistics, weekly review, share copy or `$EDITOR` support here.
+It is not the whole CLI: there is no weekly review, share copy or `$EDITOR` support here.
+
+## Setup Scorecard
+
+Open **Setup Scorecard** above the note list. It replaces search and status filters while open. Choose any combination of exact, case-sensitive tag, template, symbol and timeframe. Date bounds include both endpoints and use the first recorded close (`closed_at`) in UTC, just like filtered `msn stats`. Offset-free timestamps are UTC. With a date filter, notes without a readable close date are listed separately by ID.
+
+Open a matching card to review the original note. Return to the list after saving, deleting or importing to see updated numbers. Only saved closed notes count. **Clear filters** shows all closed trades. Closing the panel restores normal search. While open, the filters survive reload in the same tab when session storage is available. They stay out of backups.
+
+- Win rate is wins divided by recorded wins, losses and breakevens. A missing result stays unknown, even with a recorded return.
+- Average realized R (expectancy) and total R use only recorded finite returns, including genuine zeroes. Planned R:R never fills a gap. For example, +2R and −1R total +1R and average +0.50R. Without returns both figures are unknown.
+- Price-derived returns use the editor's entry, stop, direction and exit calculation before fees. Inconsistent derived values are flagged and excluded from returns. Manual and unspecified values are used as recorded. Their fee treatment is unknown. Interpret totals only for comparable definitions of risk and costs. Total R is a sum of risk multiples, not a cash profit.
+- The small sample label appears below ten recorded results or ten valid returns. This is a reminder about sample size only.
 
 ## Where your notes are, and how to lose them
 

@@ -38,6 +38,20 @@
     <section id="view-list" aria-labelledby="list-h">
       <h2 id="list-h" class="sr" tabindex="-1">Notes</h2>
       <p class="reminder" id="reminder" hidden></p>
+      <details class="card" id="score">
+        <summary>Setup Scorecard</summary>
+        <p class="hint">Saved closed trades · exact matches · inclusive UTC close dates</p>
+        <div class="grid2">
+          <div class="field"><label for="score-tag">Tag</label><select id="score-tag"></select></div>
+          <div class="field"><label for="score-template">Template</label><select id="score-template"></select></div>
+          <div class="field"><label for="score-symbol">Symbol</label><select id="score-symbol"></select></div>
+          <div class="field"><label for="score-timeframe">Timeframe</label><select id="score-timeframe"></select></div>
+          <div class="field"><label for="score-from">From</label><input type="date" id="score-from"></div>
+          <div class="field"><label for="score-to">Through</label><input type="date" id="score-to"></div>
+        </div>
+        <button type="button" class="btn" id="score-clear">Clear filters</button>
+        <div id="score-output" role="status"></div>
+      </details>
       <div class="field">
         <label class="sr" for="search">Search notes</label>
         <input id="search" type="search" placeholder="Search symbol, tag or text" autocomplete="off" autocapitalize="off" spellcheck="false">

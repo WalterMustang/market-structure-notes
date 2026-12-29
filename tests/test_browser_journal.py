@@ -135,6 +135,43 @@ class JournalCase(unittest.TestCase):
 
 
 class TemplateAndRuleParityTests(JournalCase):
+    def test_scorecard_closed_returns_and_utc_filters(self):
+        def note(day, r=None, result=None, status="closed", tag="test", tf="4H"):
+            return {"meta": {"status": status, "closed_at": day, "tags": [tag],
+                             "symbol": "DEMO", "template": "minimal", "timeframe": tf,
+                             "pnl": {"realized_r": r, "result": result}}}
+
+        notes = {
+            "win": note("2026-03-09T23:00:00-01:00", 2, "win"),
+            "loss": note("2026-03-10T23:59:59.999999", -1, "loss"),
+            "missing": note("2026-03-11", result="breakeven"),
+            "zero": note("2026-03-10", 0, tf="1H"),
+            "other": note(NOW, 4, tag="test-more"),
+            "case": note(NOW, 5, tag="Test"),
+            "open": note(NOW, 8, "win", "paper"),
+            "idea": note(NOW, 9, "win", "idea"),
+            "bad": note("2026-02-30", 3),
+        }
+        notes["bad"]["meta"]["pnl"].update(realized_r_source="derived", entry=1, stop=1)
+
+        def score(**bounds):
+            return js("scorecard", notes=notes, filters=dict(tag="test", timeframe="4H", **bounds))
+
+        day = "2026-03-10"
+        pair = score(**{"from": day, "to": day})
+        self.assertCountEqual(pair["ids"], ["win", "loss"])
+        self.assertEqual(pair["undated"], ["bad"])
+        self.assertEqual((pair["wins"], pair["results"], pair["countR"], pair["total"]), (1, 2, 2, 1))
+        self.assertEqual(score(to=day), pair)
+        all_closed = score()
+        self.assertEqual(all_closed["invalid"], ["bad"])
+        self.assertEqual((all_closed["results"], all_closed["countR"]), (3, 2))
+        self.assertIsNone(score(**{"from": "2026-03-11"})["total"])
+        self.assertEqual(score(symbol="OTHER")["ids"], [])
+        self.assertEqual(score(template="other")["ids"], [])
+        zero = js("scorecard", notes=notes, filters={"timeframe": "1H"})
+        self.assertEqual((zero["total"], zero["countR"], zero["results"]), (0, 1, 0))
+
     def test_every_repo_template_makes_the_note_msn_new_makes(self):
         self.assertEqual(sorted(js("templates")), cli.list_templates())
         for name in cli.list_templates():

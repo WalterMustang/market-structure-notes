@@ -29,6 +29,7 @@ function fakeStorage(initial) {
 }
 
 const ops = {
+  scorecard: (q) => journal.scorecard(q.notes, q.filters),
   templates: () => templates,
   newNote: (q) => journal.newNote(templates, q.template, q.input, q.now),
   edit: (q) => {
