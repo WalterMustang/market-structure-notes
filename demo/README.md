@@ -24,6 +24,7 @@ An optional personal workspace that starts empty. Unlike the sample page it keep
 | `site/sample.js` | the fictional sample values | yes |
 | `site/journal.html`, `journal.css`, `journal.js` | journal page and DOM glue | yes |
 | `site/journal-core.js` | journal logic: records, R values, frontmatter, import checks (mirrors parts of `msn/`) | yes |
+| `site/journal-charts.js` | image validation, resizing and private backup decoding | yes |
 | `site/journal-store.js` | the only code that touches browser storage | yes |
 | `site/templates.js` | **generated** from `templates/` by `build.py`, gitignored | yes (built in CI) |
 | `build.py` | writes `site/templates.js` | no |
@@ -47,6 +48,7 @@ python demo/build.py
 python -m unittest tests.test_demo -v     # export vs. the real tool, static/offline rules, workflow guard
 node demo/e2e/phone.mjs ./demo-e2e-out    # iPhone-width browser run; saves screenshots and real downloads
 python -m unittest tests.test_browser_journal -v    # journal vs. the real tool, round trips, storage safety
+node demo/e2e/chart-store.mjs                      # chart revisions, quota and legacy backups
 node demo/e2e/journal.mjs ./journal-e2e-out         # journal at 390px and desktop, offline and file://
 ```
 

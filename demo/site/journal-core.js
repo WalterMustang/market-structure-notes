@@ -389,6 +389,7 @@
       if (note.error) { rejected.push({ name: name, reason: note.error }); return; }
       // `msn import` recalculates R from frontmatter, so do the same here.
       if (source === 'frontmatter') deriveR(note.meta.pnl);
+      if (source === 'private') note.charts = raw.charts;
       note.source = source;
       note.name = name;
       entries.push(note);
@@ -402,15 +403,20 @@
         var data;
         try { data = JSON.parse(text); } catch (e) { return reject('not valid JSON (damaged or cut off)'); }
         var backup = isObject(data) && data.format === BACKUP_FORMAT;
-        if (backup && data.version !== BACKUP_VERSION) return reject('backup version ' + data.version + ' is not supported');
+        var privateFile = backup && data.version === 2 && data.private === true;
+        if (backup && !privateFile && data.version !== BACKUP_VERSION) return reject('backup version ' + data.version + ' is not supported');
         var structured = isObject(data) && !data.format && data.version === STRUCTURED_VERSION;
         if ((!backup && !structured) || !Array.isArray(data.notes)) {
           return reject('not a journal backup or an `msn export --format structured` file');
         }
         if (data.notes.length > LIMITS.notes) return reject('too many notes');
+        if (privateFile && (data.count !== data.notes.length || data.notes.some(n =>
+          !isObject(n) || !isObject(n.charts) || !isObject(n.meta) || n.meta.id !== n.id || normalizeNote(n, now).error))) {
+          return reject('invalid private backup');
+        }
         data.notes.forEach(function (n, i) {
           take(n, name + ' #' + (i + 1) + (n && n.id ? ' (' + String(n.id).slice(0, 80) + ')' : ''),
-            backup ? 'backup' : 'structured');
+            privateFile ? 'private' : backup ? 'backup' : 'structured');
         });
       } else if (/\.(md|markdown|txt)$/i.test(name)) {
         var stem = name.replace(/\.(md|markdown|txt)$/i, '');
@@ -494,15 +500,23 @@
           return;
         }
         plan.add.push({ id: entry.id, meta: Object.assign(defaultMeta(entry.id, {}, entry.meta.updated_at), entry.meta),
-          markdown: entry.markdown });
+          markdown: entry.markdown, charts: entry.charts });
         return;
       }
       var current = notes[entry.id], merged = mergeOver(current, entry);
       var changes = describeChanges(current, merged);
+      var charts = entry.charts || current.charts;
+      function summary(map) {
+        return ['before','after'].map(k => map && map[k] ? [map[k].key,map[k].caption] : null);
+      }
+      if (entry.repair || JSON.stringify(summary(charts)) !== JSON.stringify(summary(current.charts))) {
+        changes.push({field:'Charts (replace both slots)', mine:entry.repair ? 'missing image data' : Object.keys(current.charts || {}).join(', ') || 'none',
+          theirs:Object.keys(charts).join(', ') || 'none'});
+      }
       var textChanged = current.markdown !== merged.markdown;
       if (!changes.length && !textChanged) { plan.same.push({ id: entry.id }); return; }
       plan.conflicts.push({
-        id: entry.id, rev: current.rev, meta: merged.meta, markdown: merged.markdown,
+        id: entry.id, rev: current.rev, charts: charts, meta: merged.meta, markdown: merged.markdown,
         textOnly: !entry.hasMeta, changes: changes, textChanged: textChanged,
         mineUpdated: current.meta.updated_at || null, theirsUpdated: entry.hasMeta ? entry.meta.updated_at || null : null
       });
