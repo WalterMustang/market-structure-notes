@@ -1,7 +1,7 @@
 /*
  * Market Structure Notes journal: the only file that touches browser storage.
  *
- * The whole workspace is one localStorage value, so a write either replaces it
+ * The note manifest is one localStorage value, so a write either replaces it
  * completely or throws and leaves the previous value. Every change re-reads that
  * value first and checks the note's revision, so a stale tab cannot silently
  * overwrite newer work. A change that could not be read back is refused, and
@@ -26,6 +26,88 @@
   function isObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
   function why(e) { return (e && (e.name || e.message)) || 'unknown error'; }
 
+  // Immutable pixels first, then a single revision-checked manifest write.
+  // Serialize staging and collection across tabs. A crash can leave unused
+  // pixels, never an early deletion. Sweep again before the next write.
+  var DB = 'WalterMustang.market-structure-notes.journal.charts.v1';
+  async function transaction(mode, work) {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('png');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => resolve(req.result);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('png', mode);
+        tx.onabort = () => reject(tx.error);
+        let request;
+        try { request = work(tx.objectStore('png')); }
+        catch (e) {
+          reject(e);
+          tx.abort();
+          return;
+        }
+        tx.oncomplete = () => resolve(request && request.result);
+      });
+    } finally { db.close(); }
+  }
+
+  async function pixels(ref) {
+    const png = await transaction('readonly', s => s.get(ref.key));
+    if (typeof png !== 'string' || png.length !== ref.size ||
+        await window.MSNCharts.fingerprint(png) !== ref.key) throw Error('Missing or damaged chart data.');
+    return png;
+  }
+
+  function chartKeys(notes) {
+    const keys = new Set();
+    let count = 0, size = 0;
+    for (const note of Object.values(notes)) {
+      if (!has(note,'charts')) continue;
+      if (!isObject(note.charts)) throw Error('Invalid charts');
+      for (const [slot,ref] of Object.entries(note.charts)) {
+        if (!['before','after'].includes(slot) || !isObject(ref) ||
+            typeof ref.key !== 'string' || !/^[a-f0-9]{64}$/.test(ref.key) ||
+            typeof ref.caption !== 'string' || ref.caption.length > 120 ||
+            !Number.isInteger(ref.size) || ref.size <= 0 || ref.size > 1398100 ||
+            ++count > 100 || (size += ref.size) > 16*1024*1024) throw Error('Invalid charts or chart storage limit reached');
+        keys.add(ref.key);
+      }
+    }
+    return keys;
+  }
+
+  async function collect(read) {
+    const current = read();
+    if (!current.ok) return;
+    const live = chartKeys(current.data.notes);
+    await transaction('readwrite', s => {
+      const cursor = s.openKeyCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (row) {
+          if (!live.has(row.key)) s.delete(row.key);
+          row.continue();
+        }
+      };
+    });
+  }
+
+  async function publish(read, images, commit) {
+    return navigator.locks.request(DB, async () => {
+      await collect(read);
+      if (images.size) await transaction('readwrite', s => {
+        for (const [key,png] of images) s.put(png,key);
+      });
+      try { return commit(); }
+      finally {
+        // A failed cleanup cannot undo a committed note.
+        await collect(read).catch(() => {});
+      }
+    });
+  }
+
   function empty() { return { format: FORMAT, version: VERSION, last_backup_at: null, notes: {} }; }
 
   // Why a record cannot be kept, or null. The same rule guards reading and
@@ -36,6 +118,7 @@
     return journal.normalizeNote({ id: id, meta: r.meta, markdown: r.markdown }).error || null;
   }
   function firstFlaw(notes) {
+    try { chartKeys(notes); } catch (e) { return e.message; }
     var ids = Object.keys(notes);
     for (var i = 0; i < ids.length; i++) {
       var problem = flaw(ids[i], notes[ids[i]]);
@@ -81,9 +164,9 @@
 
     // Revisions only go up, even across delete and re-create, so a stale tab
     // cannot mistake a newer note for the one it opened.
-    function record(previous, meta, markdown) {
+    function record(previous, meta, markdown, charts) {
       lastRev = Math.max(Date.now(), lastRev + 1, previous + 1);
-      return { rev: lastRev, saved_at: now(), meta: meta, markdown: markdown };
+      return { ...(charts && Object.keys(charts).length ? {charts} : {}), rev: lastRev, saved_at: now(), meta: meta, markdown: markdown };
     }
 
     function sameIdIgnoringCase(notes, id) {
@@ -111,8 +194,18 @@
       return change(function (data) {
         var problem = stale(data.notes, id, baseRev);
         if (problem) return problem;
-        data.notes[id] = record(baseRev, meta, markdown);
+        data.notes[id] = record(baseRev, meta, markdown, data.notes[id].charts);
         return { ok: true, record: data.notes[id] };
+      });
+    }
+
+    function setCharts(id, rev, charts) {
+      return change(function (data) {
+        var problem = stale(data.notes, id, rev);
+        if (problem) return problem;
+        var old = data.notes[id];
+        data.notes[id] = record(rev, old.meta, old.markdown, charts);
+        return { ok:true, record:data.notes[id] };
       });
     }
 
@@ -133,8 +226,8 @@
           .concat(replacements.filter(function (n) { return stale(data.notes, n.id, n.rev); }))
           .map(function (n) { return n.id; });
         if (moved.length) return { ok: false, reason: 'changed', ids: moved };
-        additions.forEach(function (n) { data.notes[n.id] = record(0, n.meta, n.markdown); });
-        replacements.forEach(function (n) { data.notes[n.id] = record(n.rev, n.meta, n.markdown); });
+        additions.forEach(function (n) { data.notes[n.id] = record(0, n.meta, n.markdown, n.charts); });
+        replacements.forEach(function (n) { data.notes[n.id] = record(n.rev, n.meta, n.markdown, n.charts); });
         return { ok: true, added: additions.length, replaced: replacements.length };
       });
     }
@@ -201,6 +294,8 @@
     }
 
     return {
+      pixels: pixels, setCharts: setCharts,
+      publish: (images, commit) => publish(read, images, commit),
       read: read, add: add, save: save, remove: remove, applyImport: applyImport,
       markBackup: markBackup, setAside: setAside, getDraft: getDraft, setDraft: setDraft, clearDraft: clearDraft,
       hasHeldDrafts: hasHeldDrafts

@@ -10,7 +10,7 @@ A clean, local-first tool for writing consistent market structure notes using re
 
 Edit a fictional sample note in your browser and download it as Markdown, with no install and no upload (it runs entirely in the page; [how the demo works](demo/README.md)).
 
-**[Start your own journal](https://waltermustang.github.io/market-structure-notes/journal.html)** (optional): paper-trade notes kept in your browser, with search, a Setup Scorecard, trade fields, Markdown download and backup. No account, no upload and no sync, so keep backups. It is not the whole CLI and its JSON backup is not an `msn import` format ([what it does and how to recover](docs/browser-journal.md)).
+**[Start your own journal](https://waltermustang.github.io/market-structure-notes/journal.html)** (optional): paper-trade notes kept in your browser, with optional Before and After charts, search, a Setup Scorecard, trade fields, Markdown download and backup. No account, no upload and no sync, so keep backups. It is not the whole CLI and its JSON backup is not an `msn import` format ([what it does and how to recover](docs/browser-journal.md)).
 
 ---
 

@@ -15,6 +15,16 @@ It is the `journal.html` page of the [live demo](https://waltermustang.github.io
 
 It is not the whole CLI: there is no weekly review, share copy or `$EDITOR` support here.
 
+## Compare charts
+
+Open a note and scroll to **Chart comparison**. Choose a local still PNG, JPEG or WebP and check the preview. Add an optional caption (120 characters), then press **Save Before**. After recording the outcome, do the same with **Save After**. Open the note from the list or Setup Scorecard to compare both images. Choose another file and save to replace one, or press **Remove Before** or **Remove After** to clear that slot immediately. Deleting a note deletes its chart references too.
+
+Save charts separately. File selections and caption edits are temporary previews and are not part of text drafts. Save them before saving the note or leaving the editor. A chart save checks the note revision and leaves trade fields, timestamps and R calculations alone. No image URL is requested. Neither Markdown download includes attachments or captions. Text you type into the note itself still exports as usual.
+
+- Input limit per image is 8 MiB, 4096 pixels per side and 12 million pixels. The browser checks the header and decodes the image, paints it on white and writes a fresh PNG without original file metadata, shrinking to fit 1280 pixels per side and 1 MiB. **Visible names and account details remain visible.** Crop them out first.
+- Up to 100 slots and 16 MiB of base64 chart data (about 12 MiB of PNGs) across all notes. Browser quota may be lower. Charts require a modern secure context such as HTTPS or localhost with IndexedDB, Web Locks and Web Crypto.
+- The existing `msn.journal.v1` local keys hold notes, drafts and small chart references. Pixels live in `WalterMustang.market-structure-notes.journal.charts.v1` in IndexedDB. New pixels are written before changing the note. Unreferenced pixels are collected after changes and on the next chart write if interrupted. This is not secure erasure. Names prevent accidental collisions only. Other scripts sharing the GitHub Pages origin can read, modify or erase both stores.
+
 ## Setup Scorecard
 
 Open **Setup Scorecard** above the note list. It replaces search and status filters while open. Choose any combination of exact, case-sensitive tag, template, symbol and timeframe. Date bounds include both endpoints and use the first recorded close (`closed_at`) in UTC, just like filtered `msn stats`. Offset-free timestamps are UTC. With a date filter, notes without a readable close date are listed separately by ID.
@@ -44,9 +54,9 @@ Other things to know:
 
 ## Back up and recover
 
-**Back up:** open **Backup & restore**, then **Download backup**. On iPhone, tap **Download** in the prompt; the file is in **Files › Downloads**. Move a copy somewhere safe, such as iCloud Drive. The page shows how many notes changed since the last backup file it created. It cannot tell whether you kept the file.
+**Back up:** open **Backup & restore**, check **Private backup including charts and captions** for a complete copy, then **Download backup**. The default backup omits charts and captions. Both files contain unredacted note text. On iPhone, tap **Download** in the prompt; the file is in **Files › Downloads**. Move a copy somewhere safe, such as iCloud Drive. The page shows how many notes changed since the last backup file it created. It cannot tell whether you kept the file.
 
-**Recover:** open the page in the browser you want to use, then **Backup & restore → Files to import**, choose the newest `msn-journal-backup-YYYY-MM-DD.json`, read the preview and apply it.
+**Recover:** open the page in the browser you want to use, then **Backup & restore → Files to import**, choose the newest `msn-journal-backup-private-YYYY-MM-DD.json` (or a notes-only `msn-journal-backup-YYYY-MM-DD.json`), read the preview and apply it.
 
 **Unsaved edits** are kept as a draft, one per note, so switching apps does not lose them. If storage is full or blocked, they last only while the page stays open. They are not in backups until you press **Save**.
 
@@ -72,6 +82,10 @@ Files are read in the browser and checked before anything changes. The preview s
 | Cannot be imported | Nothing. The reason is shown (bad ID, unreadable value, unsupported version, two files for one note). |
 
 The chosen changes are written in one step: all of them, or none. If your notes changed after the preview was built (another tab), nothing is imported and you get a new preview.
+
+## Private backup format (version 2)
+
+The opt-in file uses the same format name and note fields as version 1 below, with `version: 2`, `private: true` and a required `charts` object on each note. Optional `before` and `after` entries each contain just `caption` and `png` (base64 PNG bytes). There are no external references. Import checks and rasterizes images before preview. The selection limit is 32 MiB. A chart difference creates a conflict even when text matches. **Use the file's version** replaces both slots, clearing any absent ones. Version 1 and Markdown imports preserve existing charts. Older journal releases cannot restore version 2.
 
 ## Backup format (`msn-browser-backup`, version 1)
 

@@ -473,7 +473,106 @@
     $('overrides').open = !!(ed.form.rr || ed.form.realized_r);
   }
 
+  function renderCharts() {
+    const editor = ed, record = notes()[ed.id];
+    const charts = record.charts || {};
+    $('charts').replaceChildren();
+    ['before','after'].forEach(renderSlot);
+    function renderSlot(slot) {
+      const title = slot === 'before' ? 'Before' : 'After';
+      const group = el('fieldset'), img = el('img'), file = el('input'), caption = el('input');
+      const status = el('p','hint'), ref = charts[slot];
+      let pendingImage, generation = 0;
+      status.role = 'status';
+      img.hidden = true;
+      file.type = 'file';
+      file.accept = 'image/png,image/jpeg,image/webp';
+      file.id = 'chart-' + slot;
+      caption.maxLength = 120;
+      caption.value = ref ? ref.caption : '';
+      function labeled(text, input) {
+        const label = el('label','field',title + ' ' + text);
+        label.append(input);
+        return label;
+      }
+      function display(png) {
+        img.alt = title + ' chart ' + caption.value;
+        img.src = 'data:image/png;base64,' + png;
+        img.hidden = false;
+      }
+      const saveChart = button('Save ' + title, 'btn', () => commit(false));
+      const remove = button('Remove ' + title, 'btn danger-text', () => commit(true));
+      remove.hidden = !ref;
+      saveChart.disabled = !ref;
+      group.append(el('legend','',title), img, labeled(ref ? 'replacement' : 'image',file),
+        labeled('caption (optional)',caption), saveChart, remove, status);
+      const previous = $('charts').querySelector('#' + file.id);
+      if (previous) previous.closest('fieldset').replaceWith(group);
+      else $('charts').append(group);
+      if (ref) store.pixels(ref).then(png => {
+        if (!pendingImage) display(png);
+      }).catch(() => { status.textContent = 'Saved chart unavailable.'; });
+
+      file.onchange = async () => {
+        const selected = file.files[0];
+        if (!selected) return;
+        const ticket = ++generation;
+        saveChart.disabled = true;
+        status.textContent = 'Checking image…';
+        try {
+          const image = await window.MSNCharts.prepare(selected);
+          if (ticket !== generation) return;
+          pendingImage = image;
+          display(image.png);
+          status.textContent = 'Preview only. Save to keep this chart.';
+        } catch (e) {
+          if (ticket !== generation) return;
+          file.value = '';
+          status.textContent = e.message + ' Previous chart unchanged.';
+        } finally {
+          if (ticket === generation) saveChart.disabled = !pendingImage && !ref;
+        }
+      };
+
+      async function commit(deleting) {
+        const rev = record.rev;
+        const next = {...charts}, images = new Map();
+        if (deleting) delete next[slot];
+        else {
+          if (pendingImage) images.set(pendingImage.key,pendingImage.png);
+          next[slot] = pendingImage
+            ? {key:pendingImage.key, size:pendingImage.png.length, caption:caption.value}
+            : {...ref, caption:caption.value};
+        }
+        group.disabled = true;
+        try {
+          const result = await store.publish(images, () => store.setCharts(editor.id, rev, next));
+          load();
+          if (ed !== editor) return;
+          if (!result.ok) {
+            if (['changed','deleted'].includes(result.reason)) showConflict(result.reason);
+            else status.textContent = failureText(result);
+            return;
+          }
+          if (editor.baseRev === rev) {
+            editor.baseRev = result.record.rev;
+            if (isDirty()) keepDraft();
+          }
+          // Refresh only this slot so the other preview survives.
+          record.rev = result.record.rev;
+          if (deleting) delete charts[slot];
+          else charts[slot] = next[slot];
+          renderSlot(slot);
+          say(title + (deleting ? ' chart removed.' : ' chart saved.'));
+        } catch {
+          status.textContent = 'Chart not saved. Browser storage full or unavailable.';
+        } finally { group.disabled = false; }
+      }
+    }
+  }
+
   function renderNote() {
+    renderCharts();
     $('conflict').hidden = true;
     conflict = null;
     fillForm();
@@ -600,8 +699,13 @@
       ok: 'Delete note',
       extra: 'Download first',
       onExtra: downloadWithMetadata,
-      onOk: function () {
-        var id = ed.id, r = store.remove(id, ed.baseRev);
+      onOk: async function () {
+        const editor = ed, id = ed.id, rev = ed.baseRev;
+        const commit = () => store.remove(id, rev);
+        let r;
+        try { r = notes()[id]?.charts ? await store.publish(new Map(), commit) : commit(); }
+        catch { say('Cannot delete while chart storage is unavailable.', true); return; }
+        if (ed !== editor) return;
         load();
         if (r.ok) { store.clearDraft(id); ed = null; go('', 'Deleted ' + id + '.'); }
         else if (r.reason === 'changed' || r.reason === 'deleted') showConflict(r.reason);
@@ -645,18 +749,40 @@
     $('download-backup').disabled = !ws.ok || total === 0;
   }
 
-  function showBackup() { setView('backup'); renderBackupStatus(); }
+  function showBackup() { $('private-charts').checked = false; setView('backup'); renderBackupStatus(); }
 
-  function downloadBackup() {
+  async function downloadBackup() {
     load();
     if (!ws.ok) return;
     var now = journal.nowStamp(), total = Object.keys(notes()).length;
     var drafts = Object.keys(notes()).filter(function (id) { return store.getDraft(id); }).length;
-    download('msn-journal-backup-' + today() + '.json', journal.buildBackup(notes(), now), 'application/json');
-    store.markBackup(now);
+    const snapshot = notes(), include = $('private-charts').checked;
+    const omitted = !include && Object.values(snapshot).some(n => Object.keys(n.charts || {}).length);
+    let text = journal.buildBackup(snapshot, now);
+    if (include) {
+      const data = JSON.parse(text);
+      data.version = 2;
+      data.private = true;
+      try {
+        for (const note of data.notes) {
+          note.charts = {};
+          for (const [slot,ref] of Object.entries(snapshot[note.id].charts || {})) {
+            note.charts[slot] = {caption:ref.caption, png:await store.pixels(ref)};
+          }
+        }
+      } catch { say('Private backup stopped. Could not read every chart.', true); return; }
+      text = JSON.stringify(data);
+      if (new Blob([text]).size > journal.LIMITS.jsonBytes) {
+        say('Private backup exceeds 32 MiB. Download notes separately.', true);
+        return;
+      }
+      $('private-charts').checked = false;
+    }
+    download('msn-journal-backup-' + (include ? 'private-' : '') + today() + '.json', text, 'application/json');
+    if (!omitted) store.markBackup(now);
     load();
     if (view === 'backup') renderBackupStatus();
-    say('Backup file created with ' + plural(total, 'note') + '. Check that it is in your downloads before relying on it.' +
+    say((omitted ? 'Charts omitted. ' : '') + 'Backup file created with ' + plural(total, 'note') + '. Check that it is in your downloads before relying on it.' +
       (drafts ? ' Unsaved changes are not included.' : ''), drafts > 0);
   }
   $('download-backup').addEventListener('click', downloadBackup);
@@ -761,9 +887,17 @@
 
   function applyPreview() {
     var plan = preview.plan, replacements = chosen();
-    function run() {
+    async function run() {
       var kept = plan.conflicts.length - replacements.length;
-      var r = store.applyImport(plan.add, replacements);
+      const selected = preview;
+      const commit = () => selected === preview
+        ? store.applyImport(plan.add, replacements) : {ok:false, reason:'changed'};
+      let r;
+      try {
+        r = plan.add.concat(replacements).some(n => n.charts)
+          ? await store.publish(selected.parsed.images, commit) : commit();
+      } catch { say('Nothing imported. Chart storage is full or unavailable.', true); return; }
+      if (selected !== preview) return;
       load();
       if (r.ok) {
         clearPreview();
@@ -791,6 +925,11 @@
     var files = Array.prototype.slice.call($('import-files').files || []);
     if (!files.length) return;
     say('');
+    clearPreview();
+    if (files.reduce((n,f) => n + f.size,0) > journal.LIMITS.jsonBytes) {
+      say('Select at most 32 MiB at once.',true);
+      return;
+    }
     var refused = [];
     var reading = files.filter(function (f) {
       var limit = /\.json$/i.test(f.name) ? journal.LIMITS.jsonBytes : journal.LIMITS.fileBytes;
@@ -802,10 +941,25 @@
         function (text) { return { name: f.name, text: text }; },
         function () { refused.push({ name: f.name, reason: 'the file could not be read' }); return null; });
     });
-    Promise.all(reading).then(function (contents) {
+    Promise.all(reading).then(async function (contents) {
       var parsed = journal.readImport(contents.filter(Boolean), journal.nowStamp());
       parsed.rejected = refused.concat(parsed.rejected);
       $('import-files').value = '';
+      try {
+        parsed.images = await window.MSNCharts.unpack(parsed.entries);
+        // A browser can lose the pixel database independently of the manifest.
+        // Offer repair through the usual conflict confirmation, even if IDs match.
+        for (const entry of parsed.entries) {
+          if (entry.source !== 'private') continue;
+          for (const ref of Object.values(notes()[entry.id]?.charts || {})) {
+            try { await store.pixels(ref); }
+            catch { entry.repair = true; }
+          }
+        }
+      } catch {
+        say('Invalid private chart backup. Nothing imported.', true);
+        return;
+      }
       buildPreview(parsed);
       $('import-preview').scrollIntoView({ block: 'start' });
     });

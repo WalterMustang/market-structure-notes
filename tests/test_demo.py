@@ -151,7 +151,7 @@ class DemoStaticCase(unittest.TestCase):
         self.assertEqual(self.site_files(), [
             "app.js", "core.js", "index.html",
             # the personal journal page (checked in test_browser_journal.py)
-            "journal-core.js", "journal-store.js", "journal.css", "journal.html", "journal.js",
+            "journal-charts.js", "journal-core.js", "journal-store.js", "journal.css", "journal.html", "journal.js",
             "sample.js", "style.css",
         ])
         self.assertFalse([p for p in SITE.rglob("*") if p.is_dir()])

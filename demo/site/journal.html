@@ -166,6 +166,11 @@
         </div>
         </div>
 
+        <section class="card" aria-labelledby="charts-title">
+          <h3 id="charts-title">Chart comparison</h3>
+          <p class="hint">Local only. Still PNG, JPEG or WebP up to 8 MiB, 4096 px per side and 12 MP. Scaled to 1280 px and 1 MiB each. Up to 100 charts or 16 MiB encoded per journal, subject to browser space. Save each chart separately before leaving.</p>
+          <div id="charts"></div>
+        </section>
         <div class="row wrap more">
           <button type="button" class="btn" id="download-meta">Download for msn import</button>
           <button type="button" class="btn danger-text" id="delete">Delete note</button>
@@ -179,6 +184,8 @@
       <div class="card">
         <h3>Back up</h3>
         <p id="backup-status"></p>
+        <label><input type="checkbox" id="private-charts"> Private backup including charts and captions</label>
+        <p class="hint">Unchecked downloads omit charts and captions. Other scripts on this origin can read or change stored notes and charts.</p>
         <p>One <code>.json</code> file with every note and its trade fields. It is not encrypted. On iPhone, tap <strong>Download</strong> in the prompt; the file goes to <strong>Files › Downloads</strong>. Keep a copy somewhere safe, such as iCloud Drive.</p>
       </div>
 
@@ -244,6 +251,7 @@
   <script src="./core.js"></script>
   <script src="./journal-core.js"></script>
   <script src="./journal-store.js"></script>
+  <script src="./journal-charts.js"></script>
   <script src="./journal.js"></script>
 </body>
 </html>

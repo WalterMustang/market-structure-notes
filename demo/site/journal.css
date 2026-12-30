@@ -87,3 +87,10 @@ details[open] > summary::before { content: "▾"; }
 
 #score-output { margin-top: 12px; overflow-wrap: anywhere; }
 #score .field { min-width: 0; }
+
+#charts { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(100%, 18rem),1fr)); }
+#charts fieldset { min-width:0; border:0; padding:0; margin:0; }
+#charts legend { font-weight:bold; }
+#charts img { width:100%; height:auto; }
+#charts input { width:100%; min-width:0; min-height:44px; font-size:16px; }
+#private-charts { width:22px; height:44px; vertical-align:middle; }

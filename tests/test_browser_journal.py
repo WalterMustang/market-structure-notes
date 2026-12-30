@@ -29,7 +29,7 @@ BRIDGE = DEMO / "e2e" / "journal-bridge.mjs"
 NODE = shutil.which("node")
 NOW = "2026-03-12T09:00:00.000000Z"
 KEY = "msn.journal.v1"
-JOURNAL_SCRIPTS = ("journal-core.js", "journal-store.js", "journal.js")
+JOURNAL_SCRIPTS = ("journal-charts.js", "journal-core.js", "journal-store.js", "journal.js")
 
 # Two invented paper trades (the ones in docs/first-paper-trade.md).
 TRADES = (

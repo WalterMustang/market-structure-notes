@@ -41,7 +41,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH});
 const results = [];
 async function check(name, fn) {
   try { await fn(); results.push(['ok', name]); }
@@ -579,6 +579,132 @@ await check('works from file:// with no network at all', async () => {
 });
 
 // ================= desktop =================
+// Generate fictional charts in memory, with no fixture files or image requests.
+async function chart(page, type, width = 1500) {
+  const data = await page.evaluate(([type,width]) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = 400;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0,0,width,400);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = type === 'png' ? '#127970' : '#942544';
+    ctx.moveTo(0,300);
+    ctx.lineTo(500,180);
+    ctx.lineTo(900,220);
+    ctx.lineTo(width,type === 'png' ? 80 : 350);
+    ctx.stroke();
+    return canvas.toDataURL('image/' + type).split(',')[1];
+  }, [type,width]);
+  return {name:'fiction.' + type, mimeType:'image/' + type, buffer:Buffer.from(data,'base64')};
+}
+
+for (const width of [390,1280]) await check('local charts and private restore at ' + width, async () => {
+  const ctx = await browser.newContext({ viewport:{width,height:844} });
+  const p = watch(await ctx.newPage());
+  await p.goto(origin + BASE + 'journal.html');
+  await createNote(p,'demoa','2026-03-10','minimal');
+  await p.locator('#note-h').waitFor();
+  if (width === 390) await p.click('#tab-trade');
+  await p.click('#f-status [data-value="closed"]');
+  await p.click('#save');
+  const before = p.locator('#chart-before');
+  const png = await chart(p,'png');
+  async function attach(slot,file) {
+    await p.locator('#chart-' + slot).setInputFiles(file);
+    await p.getByText('Preview only.',{exact:false}).waitFor();
+    await p.getByLabel(slot + ' caption').fill('fictional level');
+    await p.getByRole('button',{name:new RegExp('^Save ' + slot + '$','i')}).click();
+    await p.locator('#status',{hasText:new RegExp(slot + ' chart saved','i')}).waitFor();
+  }
+  await attach('before',png);
+  await attach('after',await chart(p,'jpeg'));
+  await p.reload();
+  await p.locator('#charts img:visible').nth(1).waitFor();
+  await phoneFriendly(p,'comparison');
+  assert.equal(await p.locator('#charts img').first().evaluate(i => i.naturalWidth),1280);
+  await p.locator('#charts').screenshot({path:path.join(OUT,width+'-charts.png')});
+  const original = await raw(p);
+  assert.doesNotMatch(original,/iVBOR/);
+  for (const bad of [Buffer.from('<svg/>'),Buffer.alloc(8388609), (await chart(p,'png',4097)).buffer,
+    Buffer.concat([png.buffer.subarray(0,33),png.buffer.subarray(-12)])]) {
+    await before.setInputFiles({...png,buffer:bad});
+    await p.getByText(/Previous chart unchanged/).waitFor();
+    assert.equal(await raw(p),original);
+  }
+  await p.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      IDBObjectStore.prototype.put = put;
+      this.transaction.abort();
+      throw new DOMException('full','QuotaExceededError');
+    };
+  });
+  const replacement = await chart(p,'webp');
+  await before.setInputFiles(replacement);
+  await p.click('#charts fieldset:first-child button');
+  await p.getByText(/Chart not saved/).waitFor();
+  assert.equal(await raw(p),original);
+  await attach('before',replacement);
+  assert.notEqual(JSON.parse(original).notes[A].charts.before.key,(await stored(p))[A].charts.before.key);
+  const md = await grab(p,'#download-meta','no-charts.md');
+  assert.doesNotMatch(md.text,/fictional level|iVBOR|data:image|blob:/);
+  await toBackup(p);
+  const redacted = execFileSync(process.env.PYTHON || 'python3', ['-c',
+    'import sys; from msn.share import build_share_copy; print(build_share_copy(sys.stdin.read(), {}, "demo")[0])'],
+    {cwd:REPO, input:md.text, encoding:'utf8'});
+  assert.doesNotMatch(redacted,/fictional level|iVBOR|data:image|blob:/);
+  const plain = await grab(p,'#download-backup','plain.json');
+  assert.doesNotMatch(plain.text,/charts|fictional level|iVBOR/);
+  await p.check('#private-charts');
+  const backup = await grab(p,'#download-backup','private.json');
+  const invalid = JSON.parse(backup.text);
+  invalid.notes[0].charts.before.png = 'https://invalid.example';
+  await p.setInputFiles('#import-files',{name:'broken.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(invalid))});
+  await p.locator('#status',{hasText:'Invalid private'}).waitFor();
+  await nav(p,'backup');
+  await open(p,A);
+  await p.getByText('Remove Before').click();
+  await p.locator('#status',{hasText:'chart removed'}).waitFor();
+  assert.equal((await stored(p))[A].charts.before,undefined);
+  await toBackup(p);
+  await p.setInputFiles('#import-files',backup.path);
+  await p.getByText(/replace both slots/).waitFor();
+  assert.ok(await p.getByLabel('Keep mine').isChecked());
+  await p.getByLabel("Use the file's version").check();
+  await p.click('#apply-import');
+  await p.click('#confirm-ok');
+  await p.locator('#status',{hasText:'1 replaced'}).waitFor();
+  await nav(p,'backup');
+  await open(p,A);
+  await p.locator('#charts img:visible').nth(1).waitFor();
+  await p.click('#delete');
+  await p.click('#confirm-ok');
+  await p.locator('#view-list').waitFor();
+  assert.deepEqual(await stored(p),{});
+  await toBackup(p);
+  await p.setInputFiles('#import-files',backup.path);
+  await p.click('#apply-import');
+  await p.locator('#status',{hasText:'1 added'}).waitFor();
+  assert.equal((await stored(p))[A].charts.before.caption,'fictional level');
+  await p.evaluate(() => new Promise((resolve,reject) => {
+    const req = indexedDB.deleteDatabase('WalterMustang.market-structure-notes.journal.charts.v1');
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  }));
+  await p.setInputFiles('#import-files',backup.path);
+  await p.getByText(/missing image data/).waitFor();
+  await p.getByLabel("Use the file's version").check();
+  await p.click('#apply-import');
+  await p.click('#confirm-ok');
+  await p.locator('#status',{hasText:'1 replaced'}).waitFor();
+  await nav(p,'backup');
+  await open(p,A);
+  await p.locator('#charts img:visible').nth(1).waitFor();
+  await ctx.close();
+});
+
 await check('desktop: note and trade side by side, create and save', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const desk = watch(await ctx.newPage());
