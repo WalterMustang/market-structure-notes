@@ -608,13 +608,24 @@ for (const width of [390,1280]) await check('local charts and private restore at
   await p.locator('#note-h').waitFor();
   if (width === 390) await p.click('#tab-trade');
   await p.click('#f-status [data-value="closed"]');
-  await p.click('#save');
   const before = p.locator('#chart-before');
   const png = await chart(p,'png');
   async function attach(slot,file) {
     await p.locator('#chart-' + slot).setInputFiles(file);
     await p.getByText('Preview only.',{exact:false}).waitFor();
+    if (slot === 'before' && await p.locator('#save').isEnabled()) {
+      await before.setInputFiles({...png,buffer:Buffer.from('<svg/>')});
+      await p.getByText(/Previous chart unchanged/).waitFor();
+      assert.equal(await p.evaluate(() =>
+        window.dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+    }
     await p.getByLabel(slot + ' caption').fill('fictional level');
+    if (slot === 'before' && await p.locator('#save').isEnabled()) {
+      await p.click('#save');
+      await p.getByText(/Save pending charts separately/).waitFor();
+      assert.equal(await p.getByLabel('before caption').inputValue(),'fictional level');
+      await p.locator('#charts img:visible').first().waitFor();
+    }
     await p.getByRole('button',{name:new RegExp('^Save ' + slot + '$','i')}).click();
     await p.locator('#status',{hasText:new RegExp(slot + ' chart saved','i')}).waitFor();
   }
@@ -659,6 +670,22 @@ for (const width of [390,1280]) await check('local charts and private restore at
   assert.doesNotMatch(plain.text,/charts|fictional level|iVBOR/);
   await p.check('#private-charts');
   const backup = await grab(p,'#download-backup','private.json');
+  // Finish an older read after a newer selection has reached preview.
+  await p.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      File.prototype.text = read;
+      return new Promise(resolve => {
+        window.finishRead = async () => resolve(await read.call(this));
+      });
+    };
+  });
+  await p.setInputFiles('#import-files',backup.path);
+  await p.setInputFiles('#import-files',{name:'later.json',mimeType:'application/json',buffer:Buffer.from('{')});
+  await p.getByText(/not valid JSON/).waitFor();
+  await p.evaluate(() => window.finishRead());
+  await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.match(await text(p,'#import-preview'),/not valid JSON/);
   const invalid = JSON.parse(backup.text);
   invalid.notes[0].charts.before.png = 'https://invalid.example';
   await p.setInputFiles('#import-files',{name:'broken.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(invalid))});
@@ -702,6 +729,29 @@ for (const width of [390,1280]) await check('local charts and private restore at
   await nav(p,'backup');
   await open(p,A);
   await p.locator('#charts img:visible').nth(1).waitFor();
+
+  // Only B is selected. A's conflicting Before image must never be staged.
+  await toBackup(p);
+  const mixed = JSON.parse(backup.text);
+  const other = structuredClone(mixed.notes[0]);
+  other.id = other.meta.id = B;
+  delete other.charts.before;
+  mixed.notes.push(other);
+  mixed.count++;
+  mixed.notes[0].markdown += ' changed';
+  await p.evaluate(() => {
+    window.writes = [];
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (data,key) {
+      window.writes.push(key);
+      return put.call(this,data,key);
+    };
+  });
+  await p.setInputFiles('#import-files',{name:'mixed.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(mixed))});
+  await p.getByLabel('Keep mine').waitFor();
+  await p.click('#apply-import');
+  await p.locator('#status',{hasText:'1 added'}).waitFor();
+  assert.deepEqual(await p.evaluate(() => window.writes),[(await stored(p))[B].charts.after.key]);
   await ctx.close();
 });
 

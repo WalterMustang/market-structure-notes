@@ -15,7 +15,10 @@ window.MSNCharts = (function () {
       requireValid(v.getUint32(0) === 0x89504e47 && v.getUint32(4) === 0x0d0a1a0a &&
         v.getUint32(8) === 13 && tag(12) === 'IHDR' && tag(n-8) === 'IEND');
       for (let i = 8; i < n; i += 12 + v.getUint32(i)) {
-        requireValid(tag(i+4) !== 'acTL' && i + 12 + v.getUint32(i) <= n);
+        const kind = tag(i+4), end = i + 12 + v.getUint32(i);
+        requireValid(kind !== 'acTL' && end <= n);
+        if (kind === 'IEND') requireValid(end === n && v.getUint32(i) === 0);
+        else requireValid(end < n);
       }
       return [v.getUint32(16), v.getUint32(20)];
     }
@@ -91,7 +94,7 @@ window.MSNCharts = (function () {
   // Private backups contain inline data only. Never accept a URL or local key.
   async function unpack(entries) {
     const images = new Map();
-    let count = 0, total = 0;
+    let count = 0, total = 0, encoded = 0;
     for (const entry of entries) {
       if (entry.source !== 'private') continue;
       const charts = entry.charts;
@@ -105,6 +108,8 @@ window.MSNCharts = (function () {
         requireValid(raw.length <= MiB && btoa(raw) === item.png);
         const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
         const {key,png} = await prepare(new Blob([bytes], {type:'image/png'}), true);
+        // Browser PNG encoders can produce a larger representation on restore.
+        requireValid((encoded += png.length) <= 16*MiB);
         images.set(key,png);
         charts[slot] = {key, size:png.length, caption:item.caption};
       }

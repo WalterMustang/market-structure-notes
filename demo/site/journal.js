@@ -163,6 +163,7 @@
     flash = '';
     load();
     if (hash !== 'backup') clearPreview();   // leaving the page drops an unapplied import
+    $('charts').replaceChildren();
     ed = null; conflict = null;
     if (hash === 'new') showNew();
     else if (id !== null) showNote(id);
@@ -476,6 +477,9 @@
   function renderCharts() {
     const editor = ed, record = notes()[ed.id];
     const charts = record.charts || {};
+    editor.chartRev = record.rev;
+    const pending = {};
+    editor.pendingCharts = () => Object.values(pending).some(check => check());
     $('charts').replaceChildren();
     ['before','after'].forEach(renderSlot);
     function renderSlot(slot) {
@@ -489,7 +493,10 @@
       file.accept = 'image/png,image/jpeg,image/webp';
       file.id = 'chart-' + slot;
       caption.maxLength = 120;
+      caption.type = 'text';
       caption.value = ref ? ref.caption : '';
+      pending[slot] = () => group.disabled || pendingImage || file.files.length ||
+        caption.value !== (ref ? ref.caption : '');
       function labeled(text, input) {
         const label = el('label','field',title + ' ' + text);
         label.append(input);
@@ -535,7 +542,7 @@
       };
 
       async function commit(deleting) {
-        const rev = record.rev;
+        const rev = editor.chartRev;
         const next = {...charts}, images = new Map();
         if (deleting) delete next[slot];
         else {
@@ -559,7 +566,7 @@
             if (isDirty()) keepDraft();
           }
           // Refresh only this slot so the other preview survives.
-          record.rev = result.record.rev;
+          editor.chartRev = result.record.rev;
           if (deleting) delete charts[slot];
           else charts[slot] = next[slot];
           renderSlot(slot);
@@ -571,8 +578,8 @@
     }
   }
 
-  function renderNote() {
-    renderCharts();
+  function renderNote(keepCharts) {
+    if (!keepCharts) renderCharts();
     $('conflict').hidden = true;
     conflict = null;
     fillForm();
@@ -631,7 +638,12 @@
 
   function saved(record, message) {
     store.clearDraft(ed.id);
-    showRecord(record, message);
+    if (conflict) { showRecord(record, message); return; }
+    // A normal text save leaves chart slots unchanged. Keep the live file
+    // inputs, caption edits and decode callbacks bound to the same editor.
+    Object.assign(ed, fromRecord(ed.id, record), {chartRev:record.rev});
+    renderNote(true);
+    say(message + (ed.pendingCharts() ? ' Save pending charts separately.' : ''));
   }
 
   function save() {
@@ -787,7 +799,10 @@
   }
   $('download-backup').addEventListener('click', downloadBackup);
 
+  // A slow file read or image decode must never replace a newer selection.
+  let importGeneration = 0;
   function clearPreview() {
+    importGeneration++;
     closeConfirm();
     preview = null;
     $('import-preview').textContent = '';
@@ -894,8 +909,17 @@
         ? store.applyImport(plan.add, replacements) : {ok:false, reason:'changed'};
       let r;
       try {
-        r = plan.add.concat(replacements).some(n => n.charts)
-          ? await store.publish(selected.parsed.images, commit) : commit();
+        // Never stage pixels from skipped conflicts or identical notes.
+        const images = new Map();
+        const changes = plan.add.concat(replacements);
+        for (const change of changes) {
+          for (const ref of Object.values(change.charts || {})) {
+            const png = selected.parsed.images.get(ref.key);
+            if (png) images.set(ref.key, png);
+          }
+        }
+        r = changes.some(n => n.charts || notes()[n.id]?.charts)
+          ? await store.publish(images, commit) : commit();
       } catch { say('Nothing imported. Chart storage is full or unavailable.', true); return; }
       if (selected !== preview) return;
       load();
@@ -926,6 +950,7 @@
     if (!files.length) return;
     say('');
     clearPreview();
+    const generation = importGeneration;
     if (files.reduce((n,f) => n + f.size,0) > journal.LIMITS.jsonBytes) {
       say('Select at most 32 MiB at once.',true);
       return;
@@ -942,6 +967,7 @@
         function () { refused.push({ name: f.name, reason: 'the file could not be read' }); return null; });
     });
     Promise.all(reading).then(async function (contents) {
+      if (generation !== importGeneration) return;
       var parsed = journal.readImport(contents.filter(Boolean), journal.nowStamp());
       parsed.rejected = refused.concat(parsed.rejected);
       $('import-files').value = '';
@@ -950,6 +976,7 @@
         // A browser can lose the pixel database independently of the manifest.
         // Offer repair through the usual conflict confirmation, even if IDs match.
         for (const entry of parsed.entries) {
+          if (generation !== importGeneration) return;
           if (entry.source !== 'private') continue;
           for (const ref of Object.values(notes()[entry.id]?.charts || {})) {
             try { await store.pixels(ref); }
@@ -957,9 +984,11 @@
           }
         }
       } catch {
+        if (generation !== importGeneration) return;
         say('Invalid private chart backup. Nothing imported.', true);
         return;
       }
+      if (generation !== importGeneration) return;
       buildPreview(parsed);
       $('import-preview').scrollIntoView({ block: 'start' });
     });
@@ -978,7 +1007,7 @@
       if (!record) { closeConfirm(); showConflict('deleted'); }
       else if (record.rev !== ed.baseRev) {
         closeConfirm();
-        if (isDirty()) showConflict('changed');
+        if (isDirty() || ed.pendingCharts?.()) showConflict('changed');
         // A draft here belongs to another tab, so it is not cleared.
         else showRecord(record, 'Updated from another tab.');
       }
@@ -990,9 +1019,9 @@
     if ((e.ctrlKey || e.metaKey) && e.key === 's' && view === 'note') { e.preventDefault(); save(); }
   });
 
-  // Drafts normally cover this; warn only when a draft could not be written.
+  // Chart previews and drafts held in memory will be lost on reload.
   window.addEventListener('beforeunload', function (e) {
-    if (store.hasHeldDrafts()) { e.preventDefault(); e.returnValue = ''; }
+    if (store.hasHeldDrafts() || ed?.pendingCharts?.()) { e.preventDefault(); e.returnValue = ''; }
   });
 
   route();
